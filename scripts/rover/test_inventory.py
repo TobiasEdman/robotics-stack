@@ -716,8 +716,8 @@ class InventoryTest(unittest.TestCase):
         lines = subprocess.run([BASH, "-c", stubs + func + "summary_lidar"],
                                capture_output=True, text=True, check=True).stdout.splitlines()
         self.assertEqual(lines, [
-            "  /dev/ttyACM0  usb 1a86:55d3 QinHeng, a USB adapter seen on a D500 LiDAR"
-            " (2026-11-05); no visible holder",
+            "  /dev/ttyACM0  usb 1a86:55d3 QinHeng, a USB adapter seen on a D500 LiDAR;"
+            " no visible holder",
             "  /dev/ttyUSB0  usb 10c4:ea60 CP210x, a possible D500 LiDAR adapter;"
             " no visible holder",
             "  /dev/ttyUSB1  usb 0403:6001; no visible holder",
