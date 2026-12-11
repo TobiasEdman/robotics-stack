@@ -1,0 +1,9 @@
+# The rover's calibration for ugv_driver: the default for hardware.launch.py's
+# calibration_file. It holds none yet, so Imu and Odometry stay off. After
+# the floor calibration (the procedure is in ugv_driver/calibrate.py), replace it
+# with what `ugv_calibrate params` writes, or pass that file as
+# calibration_file:=. publish_odom_tf is only here so the file is not empty;
+# true is also the driver's default.
+ugv_driver:
+  ros__parameters:
+    publish_odom_tf: true

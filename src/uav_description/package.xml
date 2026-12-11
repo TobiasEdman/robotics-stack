@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>uav_description</name>
+  <version>0.1.0</version>
+  <description>
+    Scaffold for the UAV robot-description track of robotics-stack.
+
+    The planned target is a generic Pixhawk-class quadrotor. ROS-facing
+    frames will follow REP-103; a future PX4 bridge must explicitly convert
+    PX4's NED/FRD coordinates to ROS ENU/FLU coordinates.
+
+    v0.1 contains only the package and asset-directory skeleton. URDF, launch
+    files, configuration, and meshes are deferred until an airframe is chosen.
+  </description>
+  <maintainer email="15126971+TobiasEdman@users.noreply.github.com">Tobias Edman</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>urdf</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>joint_state_publisher</exec_depend>
+  <exec_depend>joint_state_publisher_gui</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>ugv_bringup</name>
+  <version>0.5.0</version>
+  <description>
+    Top-level launch glue for the UGV Rover. One launch per
+    deployment context:
+      hardware.launch.py — ugv_driver_node bound to /dev/ttyTHS1,
+                           robot_state_publisher and ugv_lights'
+                           lights_node (lights:=false: without it); the
+                           sensors below behind lidar:=true and camera:=true
+      sim.launch.py      — Gazebo Harmonic + mock ESP32, ugv_driver_node
+                           bound to socket://localhost:9000
+    and one per sensor:
+      lidar.launch.py    — D500 LiDAR (ldlidar_stl_ros2, from ugv.repos)
+      camera.launch.py   — OAK-D Lite (depthai_ros_driver)
+
+    Same node, same topic surface, same kinematics — the only
+    difference is the value of the serial_port parameter.
+  </description>
+  <maintainer email="15126971+TobiasEdman@users.noreply.github.com">Tobias Edman</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>ugv_driver</exec_depend>
+  <exec_depend>ugv_sim</exec_depend>
+  <exec_depend>ugv_description</exec_depend>
+  <exec_depend>ugv_lights</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <!-- Sensor drivers: ldlidar_stl_ros2 is built from source (ugv.repos)
+       and has no rosdep key; depthai_ros_driver is a binary package
+       (ros-jazzy-depthai-ros-driver). CI's sim job skips both keys. -->
+  <exec_depend>ldlidar_stl_ros2</exec_depend>
+  <exec_depend>depthai_ros_driver</exec_depend>
+
+  <test_depend>launch</test_depend>
+  <test_depend>launch_ros</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>python3-yaml</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

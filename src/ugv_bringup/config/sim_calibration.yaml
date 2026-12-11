@@ -1,0 +1,20 @@
+# The driver's calibration in sim: the default for sim.launch.py's
+# calibration_file. The scales are those the mock ESP32 sends its T=1001
+# feedback with (ugv_sim/feedback.py, Config; a test keeps them equal), so
+# the driver publishes Imu, odometry and odom -> base_link in sim as it
+# will on a calibrated rover. The accelerometer is 1 g in 8440 counts and
+# the gyro is 1 deg/s in 16.4 counts. The track width is the
+# diff_drive_controller's wheel separation; the effective one under
+# Gazebo's skid has not been measured. A calibration done in sim
+# (`ugv_calibrate`, with bursts:=false) should recover these values.
+ugv_driver:
+  ros__parameters:
+    encoder_m_per_count_left: 0.0101
+    encoder_m_per_count_right: 0.0099
+    odom_track_width: 0.172
+    accel_m_s2_per_count: 0.0011619253554502368
+    gyro_rad_s_per_count: 0.0010642251536550791
+    gyro_bias_x: -26.0
+    gyro_bias_y: 12.0
+    gyro_bias_z: 3.0
+    publish_odom_tf: true

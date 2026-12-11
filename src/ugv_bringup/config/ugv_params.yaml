@@ -1,0 +1,14 @@
+# Shared rover parameters loaded by ugv_driver_node in both hardware
+# and sim modes. Single source of truth for kinematic constants —
+# match the URDF in ugv_description and the diff_drive_controller
+# config in ugv_sim.
+
+ugv_driver:
+  ros__parameters:
+    baud_rate: 115200
+    track_width: 0.172
+    wheel_radius: 0.040
+    max_linear_speed: 1.3
+    cmd_timeout_sec: 0.5
+    # Warn below this pack voltage (3S, 3.5 V per cell).
+    battery_low_voltage: 10.5

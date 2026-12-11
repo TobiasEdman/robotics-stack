@@ -1,0 +1,58 @@
+# environment.yml — Robostack-managed ROS2 Jazzy environment.
+#
+# One-time install:
+#   mamba env create -f environment.yml
+#
+# Activate:
+#   mamba activate ros-jazzy
+#
+# When JetPack 7 lands with native Jazzy on Ubuntu 24.04, this file becomes
+# optional — the same packages are available via apt at that point.
+
+name: ros-jazzy
+
+channels:
+  - https://prefix.dev/conda-forge
+  - https://prefix.dev/robostack-jazzy
+
+dependencies:
+  # ROS2 Jazzy core + standard tooling
+  - ros-jazzy-desktop
+  - ros-jazzy-launch-testing
+  - ros-jazzy-launch-testing-ros
+  - ros-jazzy-xacro   # ugv_description exec-depends on it
+  - colcon-common-extensions
+  - vcstool
+  - rosdep
+
+  # Simulation (ugv_sim): Gazebo Harmonic via ros_gz, and the ros2_control
+  # controllers its package.xml depends on, as CI's sim job installs them
+  - ros-jazzy-ros-gz-sim
+  - ros-jazzy-ros-gz-bridge
+  - ros-jazzy-gz-ros2-control
+  - ros-jazzy-controller-manager
+  - ros-jazzy-diff-drive-controller
+  - ros-jazzy-joint-state-broadcaster
+  - ros-jazzy-joint-trajectory-controller
+
+  # Python toolchain
+  # RoboStack Jazzy (ros2-distro-mutex 0.21) is built for CPython 3.14:
+  # with python=3.11 the solve fails on a python_abi 3.14 conflict, and
+  # this file solves with python 3.14.11 on linux-aarch64, linux-64 and
+  # osx-arm64 (micromamba create --dry-run, 2026-12-11; Linux with
+  # CONDA_OVERRIDE_GLIBC=2.35, the glibc of Ubuntu 22.04 / JetPack 6).
+  - python=3.14
+  - pip
+  - pytest
+  - pyserial    # JSON-over-UART driver
+
+  # Robotics utilities (optional but commonly needed)
+  - ros-jazzy-rqt
+  - ros-jazzy-rqt-graph
+  - ros-jazzy-rviz2
+
+  # Build tools
+  - cmake
+  - compilers
+  - make
+  - pkg-config

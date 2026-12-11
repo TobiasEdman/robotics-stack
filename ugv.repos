@@ -1,0 +1,35 @@
+# ugv.repos — vcstool manifest pinning third-party ROS2 packages.
+#
+# Usage:
+#   mkdir -p src/third_party
+#   vcs import src/third_party < ugv.repos
+#
+# Imported sources land in src/third_party/ which is gitignored — they are
+# fetched per-clone, not committed. Pin to tags' commit SHAs. A rover
+# without internet access: import on a machine that has it, then copy the
+# workspace over. Drivers that RoboStack ships as binaries are installed
+# as packages instead, as the OAK-D Lite's depthai-ros is.
+
+repositories:
+  # D500 LiDAR, driven as an LDROBOT LD19 (lidar.launch.py). Not on
+  # RoboStack. MIT. Tag v3.0.3 (2022-10-26), the last release; master adds
+  # only STL-27L support and README changes. CI builds it on Jazzy. Its
+  # logger uses pthread without including <pthread.h>, which Jazzy's GCC
+  # refuses (seen 2026-11-06 on aarch64; master's logger is the same), so
+  # colcon.meta force-includes it and turns the package's own lint tests off.
+  ldlidar_stl_ros2:
+    type: git
+    url: https://github.com/ldrobotSensorTeam/ldlidar_stl_ros2.git
+    version: cac5d3d4c15522c6126ef65cfa8a65b08531a66b  # v3.0.3
+
+  # Candidates, not yet used (uncomment and pin when wired in):
+  #
+  # IntelRealSense/realsense-ros:
+  #   type: git
+  #   url: https://github.com/IntelRealSense/realsense-ros.git
+  #   version: ros2-development   # TODO: pin
+  #
+  # NVIDIA-ISAAC-ROS/isaac_ros_visual_slam:
+  #   type: git
+  #   url: https://github.com/NVIDIA-ISAAC-ROS/isaac_ros_visual_slam.git
+  #   version: main   # TODO: pin once Jazzy support is confirmed

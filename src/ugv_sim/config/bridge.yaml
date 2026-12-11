@@ -1,0 +1,36 @@
+# ros_gz_bridge config — wires Gazebo Harmonic topics to the ROS 2
+# graph that ugv_driver_node + RViz + nav2 expect to see.
+#
+# Format per ros_gz_bridge YAML config style: each entry is a topic
+# mapping. ros_topic_name is the topic ugv_driver_node publishes to
+# (or subscribes to); gz_topic_name is the gz-sim side.
+
+# Simulation clock
+- ros_topic_name: "/clock"
+  gz_topic_name: "/clock"
+  ros_type_name: "rosgraph_msgs/msg/Clock"
+  gz_type_name: "gz.msgs.Clock"
+  direction: GZ_TO_ROS
+
+# IMU from Gazebo IMU plugin on base_imu_link
+- ros_topic_name: "/imu"
+  gz_topic_name: "/imu"
+  ros_type_name: "sensor_msgs/msg/Imu"
+  gz_type_name: "gz.msgs.IMU"
+  direction: GZ_TO_ROS
+
+# 2D LiDAR from Gazebo gpu_lidar sensor on base_lidar_link
+- ros_topic_name: "/scan"
+  gz_topic_name: "/scan"
+  ros_type_name: "sensor_msgs/msg/LaserScan"
+  gz_type_name: "gz.msgs.LaserScan"
+  direction: GZ_TO_ROS
+
+# Ground truth: the rover's true pose from gz-sim's OdometryPublisher
+# (ugv_description's gazebo xacro), to check odometry and localisation
+# against.
+- ros_topic_name: "/ground_truth/odom"
+  gz_topic_name: "/ground_truth/odom"
+  ros_type_name: "nav_msgs/msg/Odometry"
+  gz_type_name: "gz.msgs.Odometry"
+  direction: GZ_TO_ROS

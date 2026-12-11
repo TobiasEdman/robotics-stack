@@ -1,0 +1,16 @@
+# Joint limits used by ros2_control / RViz / robot_state_publisher.
+# The continuous wheel joints have no position limit; effort and
+# velocity are documented in the xacro itself. Keep this file as the
+# single place to tune the gimbal envelope without rebuilding the URDF.
+
+gimbal:
+  pan:
+    lower: -3.14159
+    upper:  3.14159
+    velocity: 6.0   # rad/s — ST3215 datasheet 60 RPM ≈ 6.28 rad/s
+    effort:   2.0   # Nm — far below 30 kg·cm spec; safety
+  tilt:
+    lower: -1.5708
+    upper:  1.5708
+    velocity: 6.0
+    effort:   2.0

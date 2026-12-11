@@ -1,0 +1,78 @@
+# The rover's light signals, read by ugv_lights at start-up (its
+# signals_file parameter). Each lamp shows the active signal with the
+# highest priority.
+#
+#   channels    base: the chassis lamps (the ESP32's IO4); head: the
+#               pan-tilt lamp (IO5), next to the camera. Signals for
+#               people use the base lamps, so a blinking head lamp does
+#               not flicker the camera's images.
+#   pattern     kind steady, blink, flash, pulse, sequence or code; see
+#               ugv_lights/patterns.py for each kind's fields.
+#   brightness  0 to 255 (PWM).
+#   priority    the higher wins.
+#   hold_s      how long one request lasts; 0: until cleared. A state
+#               (moving, low_battery) is asked for again while it lasts.
+#
+# ugv_lights asks for moving and low_battery itself (its auto_moving and
+# auto_low_battery parameters), so both must stay in the table while
+# those are on.
+signals:
+  error:
+    channels: [base]
+    pattern: {kind: blink, hz: 5.0}
+    brightness: 255
+    priority: 100
+    hold_s: 5.0
+  guard_stop:
+    channels: [base]
+    pattern: {kind: flash, count: 2, on_s: 0.1, off_s: 0.1, period_s: 1.0}
+    brightness: 255
+    priority: 90
+    hold_s: 2.0
+  about_to_move:
+    channels: [base]
+    pattern: {kind: blink, hz: 4.0}
+    brightness: 255
+    priority: 80
+    hold_s: 3.0
+  low_battery:
+    channels: [base]
+    pattern: {kind: pulse, period_s: 2.0}
+    brightness: 255
+    priority: 70
+    hold_s: 5.0
+  moving:
+    channels: [base]
+    pattern: {kind: blink, hz: 1.0}
+    brightness: 255
+    priority: 60
+    hold_s: 0.6
+  # For other rovers: "code:<number>" flashes the number (0-255), "code"
+  # this rover's rover_id, until cleared. unit_s suits a receiving camera
+  # at 5-7 frames a second (ugv_lights/lightcode.py). Below moving on
+  # purpose: people nearby come first, so the code pauses while the rover
+  # drives, and a frame cut off then is not read; it resumes after.
+  code:
+    channels: [base]
+    pattern: {kind: code, bits: 8, unit_s: 0.5}
+    brightness: 255
+    priority: 50
+    hold_s: 0
+  waiting_for_go:
+    channels: [base]
+    pattern: {kind: flash, count: 1, on_s: 0.2, off_s: 0.2, period_s: 2.0}
+    brightness: 255
+    priority: 40
+    hold_s: 0
+  headlight:
+    channels: [head]
+    pattern: {kind: steady}
+    brightness: 255
+    priority: 20
+    hold_s: 0
+  lamps_on:
+    channels: [base, head]
+    pattern: {kind: steady}
+    brightness: 255
+    priority: 10
+    hold_s: 0

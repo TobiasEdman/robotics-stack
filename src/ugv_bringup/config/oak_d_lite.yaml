@@ -1,0 +1,13 @@
+# OAK-D Lite parameters for depthai_ros_driver 2.12.2, used by
+# camera.launch.py in place of the driver's own config/camera.yaml. Same
+# RGBD pipeline and IMU, but without the MobileNet spatial detector that
+# file runs by default (i_nn_type: spatial), which nothing here uses, and
+# without IR, which the Lite does not have (Luxonis: the Pro models carry
+# the IR projector).
+/**:
+  ros__parameters:
+    camera:
+      i_pipeline_type: RGBD
+      i_enable_imu: true
+      i_enable_ir: false
+      i_nn_type: none

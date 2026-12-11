@@ -1,0 +1,65 @@
+# --- ROS2 / colcon workspace ---
+build/
+install/
+log/
+.colcon/
+
+# --- Robostack / conda ---
+.pixi/
+.conda/
+.condarc
+**/conda-meta/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+build/
+dist/
+*.egg
+.python-version
+
+# --- Editors ---
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# --- macOS / Windows / Linux ---
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+desktop.ini
+
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+*.pem
+*.key
+
+# --- ROS2 third-party (pulled by vcstool from ugv.repos) ---
+src/third_party/
+
+# --- Logs / data ---
+*.log
+logs/
+rosbag/
+*.bag
+*.db3
+*.mcap
+data/cache/
+data/raw/

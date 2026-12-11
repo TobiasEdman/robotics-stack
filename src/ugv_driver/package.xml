@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>ugv_driver</name>
+  <version>0.5.1</version>
+  <description>
+    ROS2 driver for the Waveshare UGV Rover PT, written against Waveshare's
+    published JSON command documentation (no Waveshare code).
+    Talks to the ESP32 lower computer via JSON-over-UART (115200 baud).
+    Implements the documented command surface: cmd_vel (T=1), gimbal (T=141),
+    lights (T=132), OLED (T=3). Publishes the battery voltage and the raw T=1001
+    base feedback; ugv_calibrate derives that feedback's scales from floor runs,
+    and with them the driver publishes Imu, wheel odometry and odom -> base_link.
+  </description>
+  <maintainer email="15126971+TobiasEdman@users.noreply.github.com">Tobias Edman</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>rclpy</depend>
+  <depend>diagnostic_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>tf2_ros_py</depend>
+  <depend>python3-serial</depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>python3-yaml</test_depend>
+  <test_depend>tf2_msgs</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

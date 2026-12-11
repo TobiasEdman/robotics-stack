@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<robot name="ugv_rover" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!--
+    Sim-flavour assembly: composes the plain robot description and the
+    Gazebo / ros2_control extension into a single URDF that the
+    ugv_sim spawn launch feeds to ros_gz_sim/create.
+
+    Plain RViz consumers should keep using ugv_rover.urdf.xacro to
+    avoid pulling in the gz_ros2_control dependency.
+  -->
+
+  <xacro:include filename="$(find ugv_description)/urdf/ugv_rover.urdf.xacro"/>
+  <xacro:include filename="$(find ugv_description)/urdf/ugv_rover.gazebo.xacro"/>
+
+</robot>

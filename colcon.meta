@@ -1,0 +1,10 @@
+{
+  "names": {
+    "ldlidar_stl_ros2": {
+      "cmake-args": [
+        "-DBUILD_TESTING=OFF",
+        "-DCMAKE_CXX_FLAGS_INIT=-include pthread.h"
+      ]
+    }
+  }
+}

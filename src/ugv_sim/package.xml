@@ -1,0 +1,43 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>ugv_sim</name>
+  <version>0.3.0</version>
+  <description>
+    Gazebo Harmonic simulation for the Waveshare UGV Rover PT.
+    Includes a mock ESP32 TCP server that lets ugv_driver_node
+    connect via socket:// instead of /dev/serial0, so the same
+    /cmd_vel pipeline used on hardware drives the simulated robot,
+    and sends the rover's T=1001 feedback made from Gazebo.
+
+    The launch files follow the structure of
+    clearpathrobotics/clearpath_simulator's launch files (Jazzy +
+    Harmonic), with this package's own xacro and bridge config.
+  </description>
+  <maintainer email="15126971+TobiasEdman@users.noreply.github.com">Tobias Edman</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>rclpy</depend>
+  <depend>geometry_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>trajectory_msgs</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>ros_gz_sim</depend>
+  <depend>ros_gz_bridge</depend>
+  <depend>gz_ros2_control</depend>
+  <depend>controller_manager</depend>
+  <depend>diff_drive_controller</depend>
+  <depend>joint_state_broadcaster</depend>
+  <depend>joint_trajectory_controller</depend>
+  <depend>xacro</depend>
+  <depend>ugv_description</depend>
+  <depend>ugv_driver</depend>
+
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>python3-yaml</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

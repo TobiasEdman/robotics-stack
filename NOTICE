@@ -1,0 +1,14 @@
+ROS 2 workspace for the Waveshare UGV Rover PT
+Copyright 2026 RISE Research Institutes of Sweden AB
+
+This product includes software developed at RISE Research Institutes of
+Sweden AB.
+
+src/ugv_sim/worlds/empty.sdf is adapted from examples/worlds/empty.sdf in
+Gazebo Sim (https://github.com/gazebosim/gz-sim), Copyright Open Source
+Robotics Foundation, licensed under the Apache License 2.0.
+
+Link names in src/ugv_description follow Waveshare's ugv_ws
+(https://github.com/waveshareteam/ugv_ws, Apache License 2.0). The launch
+files in src/ugv_sim follow the file layout of Clearpath Robotics'
+clearpath_simulator. No code from either is included.
