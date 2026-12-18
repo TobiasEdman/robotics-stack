@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wall following + SLAM</title>
+<style>
+  :root { color-scheme: dark; --bg: #0d1117; --fg: #e6edf3; --dim: #7d8590; --robot: #58a6ff; --trail: #3fb950; --pt: #f0883e; --line: #30363d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .controls { display: flex; gap: 8px; }
+  button { font: inherit; font-weight: 600; padding: 5px 14px; border-radius: 6px; border: 1px solid var(--line); background: #21262d; color: var(--fg); cursor: pointer; }
+  button:hover { filter: brightness(1.15); }
+  button:active { transform: translateY(1px); }
+  button[hidden] { display: none; }
+  #stop { background: #da3633; border-color: #f85149; color: #fff; }
+  #reset { background: #21262d; border-color: #6e7681; }
+  #alert { background: #b62324; color: #fff; font-weight: 650; padding: 10px 18px; border-bottom: 1px solid #f85149; }
+  #alert[hidden] { display: none; }
+  .stat { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .stat b { color: var(--fg); font-weight: 600; }
+  #mode.armed { color: #3fb950; } #mode.disarmed { color: var(--dim); } #mode.warn { color: #f85149; }
+  #wrap { flex: 1; position: relative; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  footer { color: var(--dim); font-size: 13px; padding: 6px 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Wall following + SLAM</h1>
+  <span class="stat">mapped <b id="area">0</b> m²</span>
+  <span class="stat">driven <b id="dist">0.0</b> m</span>
+  <span class="stat">time <b id="time">0:00</b></span>
+  <span class="stat">wall follower <b id="mode" class="disarmed">–</b></span>
+  <span class="controls">
+    <button id="stop" type="button" hidden title="Disarm wall follower and send zero velocity">Stop</button>
+    <button id="reset" type="button" hidden title="Clear map, trail, and timer">Reset</button>
+  </span>
+  <span class="stat" id="status">connecting…</span>
+</header>
+<div id="alert" role="alert" hidden></div>
+<div id="wrap"><canvas id="c"></canvas></div>
+<footer>Bright: walls the robot has mapped · dim: free space · green: path · orange: what the LiDAR sees now</footer>
+<script>
+"use strict";
+const css = getComputedStyle(document.documentElement), C = (n) => css.getPropertyValue(n).trim();
+const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+let state = {}, meta = null, img = null, loadedVersion = 0, resetCount = 0, startedAt = null, lastArmed = null;
+let view = null;  // {x0, y0, x1, y1} in metres, grows smoothly
+const STOP_FAIL_FALLBACK = "STOP FAILED: use `ros2 param set /wall_follower armed false` or the power switch";
+
+function showAlert(msg) {
+  const el = document.getElementById("alert");
+  el.textContent = msg;
+  el.hidden = false;
+}
+function clearAlert() {
+  const el = document.getElementById("alert");
+  el.textContent = "";
+  el.hidden = true;
+}
+function resetView() {
+  meta = null; img = null; loadedVersion = 0; startedAt = null; view = null;
+  document.getElementById("area").textContent = "0";
+  document.getElementById("dist").textContent = "0.0";
+  document.getElementById("time").textContent = "0:00";
+}
+document.getElementById("stop").onclick = async () => {
+  try {
+    const res = await fetch("stop", { method: "POST" });
+    let data = {};
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok || data.ok === false) {
+      showAlert(data.error || STOP_FAIL_FALLBACK);
+    } else {
+      clearAlert();
+    }
+  } catch (e) {
+    showAlert(STOP_FAIL_FALLBACK + " (request failed)");
+  }
+};
+document.getElementById("reset").onclick = async () => {
+  try {
+    const res = await fetch("reset", { method: "POST" });
+    let data = {};
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok || data.ok === false) {
+      showAlert(data.error || "Reset failed");
+    } else {
+      resetView();
+    }
+  } catch (e) {
+    showAlert("Reset failed (request failed)");
+  }
+};
+
+function resize() { const r = canvas.getBoundingClientRect(); canvas.width = r.width * devicePixelRatio; canvas.height = r.height * devicePixelRatio; }
+addEventListener("resize", resize); resize();
+
+function bounds() {
+  let b = null;
+  const add = (x, y) => { if (!b) b = { x0: x, y0: y, x1: x, y1: y }; b.x0 = Math.min(b.x0, x); b.y0 = Math.min(b.y0, y); b.x1 = Math.max(b.x1, x); b.y1 = Math.max(b.y1, y); };
+  if (meta && meta.width) { add(meta.origin[0], meta.origin[1]); add(meta.origin[0] + meta.width * meta.resolution, meta.origin[1] + meta.height * meta.resolution); }
+  for (const [x, y] of state.trail || []) add(x, y);
+  if (state.pose) { add(state.pose[0] - 2, state.pose[1] - 2); add(state.pose[0] + 2, state.pose[1] + 2); }
+  return b;
+}
+function transform() {
+  const b = bounds(); if (!b) return null;
+  if (!view) view = { ...b };
+  for (const k of ["x0", "y0", "x1", "y1"]) view[k] += (b[k] - view[k]) * 0.15;   // smooth zoom-out as the map grows
+  const pad = 0.5, w = view.x1 - view.x0 + 2 * pad, h = view.y1 - view.y0 + 2 * pad;
+  const s = Math.min(canvas.width / w, canvas.height / h);
+  const ox = (canvas.width - w * s) / 2 - (view.x0 - pad) * s, oy = (canvas.height + h * s) / 2 + (view.y0 - pad) * s;
+  return { s, px: (x) => ox + x * s, py: (y) => oy - y * s };
+}
+function draw() {
+  ctx.fillStyle = C("--bg"); ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const T = transform();
+  if (T) {
+    if (img && meta && meta.width) {
+      ctx.imageSmoothingEnabled = false;
+      const x = T.px(meta.origin[0]), y = T.py(meta.origin[1] + meta.height * meta.resolution);
+      ctx.drawImage(img, x, y, meta.width * meta.resolution * T.s, meta.height * meta.resolution * T.s);
+    }
+    const trail = state.trail || [];
+    if (trail.length > 1) {
+      ctx.strokeStyle = C("--trail"); ctx.lineWidth = 3 * devicePixelRatio; ctx.lineJoin = "round"; ctx.beginPath();
+      trail.forEach(([x, y], i) => (i ? ctx.lineTo(T.px(x), T.py(y)) : ctx.moveTo(T.px(x), T.py(y)))); ctx.stroke();
+    }
+    ctx.fillStyle = C("--pt");
+    const d = 2.5 * devicePixelRatio;
+    for (const [x, y] of state.points || []) ctx.fillRect(T.px(x) - d, T.py(y) - d, 2 * d, 2 * d);
+    if (state.pose) {
+      const [x, y, yaw] = state.pose, r = Math.max(0.18 * T.s, 10 * devicePixelRatio);
+      const X = T.px(x), Y = T.py(y);
+      ctx.beginPath();
+      ctx.moveTo(X + r * Math.cos(yaw), Y - r * Math.sin(yaw));
+      ctx.lineTo(X + r * 0.7 * Math.cos(yaw + 2.5), Y - r * 0.7 * Math.sin(yaw + 2.5));
+      ctx.lineTo(X + r * 0.7 * Math.cos(yaw - 2.5), Y - r * 0.7 * Math.sin(yaw - 2.5));
+      ctx.closePath(); ctx.fillStyle = C("--robot"); ctx.fill();
+      ctx.strokeStyle = C("--fg"); ctx.lineWidth = 2 * devicePixelRatio; ctx.stroke();
+    }
+  }
+  requestAnimationFrame(draw);
+}
+function pathLength(trail) { let L = 0; for (let i = 1; i < trail.length; i++) L += Math.hypot(trail[i][0] - trail[i - 1][0], trail[i][1] - trail[i - 1][1]); return L; }
+async function poll() {
+  try {
+    state = await (await fetch("state")).json();
+    if (state.title) { document.getElementById("title").textContent = state.title; document.title = state.title; }
+    document.getElementById("stop").hidden = !state.can_stop;
+    const resetBtn = document.getElementById("reset");
+    resetBtn.hidden = !state.can_reset;
+    if (state.reset_label) resetBtn.textContent = state.reset_label;
+    if (state.reset_title) resetBtn.title = state.reset_title;
+    if (typeof state.reset_count === "number" && state.reset_count !== resetCount) {
+      resetCount = state.reset_count;
+      resetView();
+    }
+    if (!state.map_version) {
+      meta = null; img = null; loadedVersion = 0;
+      document.getElementById("area").textContent = "0";
+    } else if (state.map_version !== loadedVersion) {
+      const v = state.map_version;
+      meta = await (await fetch("map.json")).json();
+      const im = new Image(); im.onload = () => { img = im; loadedVersion = v; }; im.src = "map.png?v=" + v;
+      document.getElementById("area").textContent = meta.known_m2;
+    }
+    const f = state.follower;
+    const el = document.getElementById("mode");
+    if (f) {
+      if (lastArmed === true && !f.armed) clearAlert();
+      lastArmed = !!f.armed;
+      el.textContent = f.armed ? `${f.mode} · ${(+f.v).toFixed(2)} m/s` : "disarmed";
+      el.className = f.armed ? (f.mode === "blind" ? "warn" : "armed") : "disarmed";
+    }
+    if ((state.trail || []).length > 1 && startedAt === null) startedAt = performance.now();
+    document.getElementById("dist").textContent = pathLength(state.trail || []).toFixed(1);
+    if (startedAt !== null) { const s = Math.floor((performance.now() - startedAt) / 1000); document.getElementById("time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
+    document.getElementById("status").textContent = state.status || "";
+  } catch (e) { document.getElementById("status").textContent = "connection lost"; }
+  setTimeout(poll, 200);
+}
+poll(); requestAnimationFrame(draw);
+</script>
+</body>
+</html>
