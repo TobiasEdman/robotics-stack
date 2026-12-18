@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pan-tilt turret tracker</title>
+<style>
+  :root { color-scheme: dark; --bg: #0d1117; --panel: #161b22; --fg: #e6edf3; --dim: #7d8590; --line: #30363d; --accent: #58a6ff; --ok: #3fb950; --warn: #d29922; --err: #f85149; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; font-weight: 600; padding: 5px 13px; border-radius: 6px; border: 1px solid var(--line); background: #21262d; color: var(--fg); cursor: pointer; }
+  button:hover { filter: brightness(1.15); }
+  button:active { transform: translateY(1px); }
+  button[hidden], .controls[hidden] { display: none; }
+  #stop, #rover-stop { background: #da3633; border-color: #f85149; color: #fff; }
+  #rover-follow, #rover-arm { background: #238636; border-color: #3fb950; color: #fff; }
+  #rover-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 8px 18px; background: #11161d; border-bottom: 1px solid var(--line); }
+  #rover-bar[hidden] { display: none; }
+  #alert { background: #b62324; color: #fff; font-weight: 650; padding: 10px 18px; border-bottom: 1px solid #f85149; }
+  #alert[hidden] { display: none; }
+  .stat { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .stat b { color: var(--fg); font-weight: 600; }
+  #mode.locked { color: var(--ok); }
+  #mode.tracking, #mode.searching, #mode.centering { color: var(--warn); }
+  #mode.disarmed, #mode.idle, #mode.stopped { color: var(--dim); }
+  main { flex: 1; display: grid; grid-template-columns: 1.5fr 1fr; gap: 14px; padding: 14px 18px; min-height: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
+  .card h2 { margin: 0; padding: 10px 14px; font-size: 14px; color: var(--dim); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+  .stage { flex: 1; position: relative; min-height: 0; background: #010409; }
+  .stage img, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  footer { color: var(--dim); font-size: 13px; padding: 8px 18px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Pan-tilt turret tracker</h1>
+  <span class="stat">pan <b id="pan">0.0°</b></span>
+  <span class="stat">tilt <b id="tilt">0.0°</b></span>
+  <span class="stat">LED <b id="led">0</b>/255</span>
+  <span class="stat">state <b id="mode" class="disarmed">–</b></span>
+  <span class="controls">
+    <button id="stop" type="button" hidden title="STOP (motion command): disarm turret, return to centre (0°, 0°) via T=133, and turn LED off">STOP</button>
+    <button id="center" type="button" hidden title="Return turret to centre (0°, 0°) when armed">Center</button>
+    <button id="auto" type="button" hidden title="Toggle simulated person auto-walk">Auto-walk</button>
+    <button id="hide" type="button" hidden title="Hide or show simulated person">Hide person</button>
+  </span>
+  <span class="stat" id="status">connecting…</span>
+</header>
+<div id="rover-bar" hidden>
+  <button id="rover-stop" type="button" title="Stop rover wheels immediately (holds position; keeps camera, turret &amp; node running)">⏹ Stop Rover</button>
+  <button id="rover-follow" type="button" title="Resume autonomous person following">▶ Follow Me</button>
+  <button id="rover-fwd" type="button" title="Drive forward for 1 s (LiDAR guarded)">↑ Forward</button>
+  <button id="rover-left" type="button" title="Turn left for 1 s">↺ Left</button>
+  <button id="rover-right" type="button" title="Turn right for 1 s">↻ Right</button>
+  <button id="rover-slower" type="button" title="Lower follow speed cap by 0.10 m/s">− Slower</button>
+  <button id="rover-faster" type="button" title="Raise follow speed cap by 0.10 m/s">+ Faster</button>
+  <button id="rover-arm" type="button" hidden title="Arm turret + rover wheels (only while watching the rover!)">Arm Rover</button>
+</div>
+<div id="alert" role="alert" hidden></div>
+<main>
+  <section class="card">
+    <h2><span>Turret camera view</span><span id="det-info">no target</span></h2>
+    <div class="stage">
+      <img id="cam-img" alt="Turret camera" hidden>
+      <canvas id="cam-canvas"></canvas>
+    </div>
+  </section>
+  <section class="card">
+    <h2><span>Top-down pan &amp; LED gauge</span><span id="lim-info">pan [-90°, 90°] · tilt [-20°, 45°]</span></h2>
+    <div class="stage">
+      <canvas id="radar"></canvas>
+    </div>
+  </section>
+</main>
+<footer>
+  <span>Wheels stay stationary · green box = locked target · dashed box = deadband · yellow glow = head LED brightness</span>
+  <span id="hint"></span>
+</footer>
+<script>
+"use strict";
+const STOP_FAIL_FALLBACK = "STOP FAILED: use `ros2 param set /turret_tracker armed false` or the power switch";
+let state = {}, lastFrameVersion = -1, lastArmed = null, dragging = false, imgLoading = false;
+
+const camImg = document.getElementById("cam-img");
+const camCanvas = document.getElementById("cam-canvas"), cctx = camCanvas.getContext("2d");
+const radar = document.getElementById("radar"), rctx = radar.getContext("2d");
+
+function showAlert(msg) { const el = document.getElementById("alert"); el.textContent = msg; el.hidden = false; }
+function clearAlert() { const el = document.getElementById("alert"); el.textContent = ""; el.hidden = true; }
+
+async function postJson(url, body) {
+  const opts = { method: "POST" };
+  if (body !== undefined) { opts.headers = { "Content-Type": "application/json" }; opts.body = JSON.stringify(body); }
+  const res = await fetch(url, opts);
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  return { ok: res.ok && data.ok !== false, data };
+}
+
+document.getElementById("stop").onclick = async () => {
+  try {
+    const r = await postJson("stop");
+    if (!r.ok) showAlert(r.data.error || STOP_FAIL_FALLBACK); else clearAlert();
+  } catch (e) { showAlert(STOP_FAIL_FALLBACK + " (request failed)"); }
+};
+document.getElementById("center").onclick = async () => {
+  try {
+    const r = await postJson("center");
+    if (!r.ok) showAlert(r.data.error || "Center failed");
+  } catch (e) { showAlert("Center failed (request failed)"); }
+};
+document.getElementById("auto").onclick = async () => {
+  const next = !(state.sim_person && state.sim_person.auto);
+  await postJson("target", { auto: next, present: true });
+};
+document.getElementById("hide").onclick = async () => {
+  const next = !(state.sim_person && state.sim_person.present);
+  await postJson("target", { present: next, auto: false });
+};
+
+async function sendRoverCmd(cmd) {
+  if (cmd === "arm" && !confirm("Arm rover wheels and turret? Make sure you are watching the rover.")) return;
+  try {
+    const r = await postJson("cmd", { cmd });
+    if (!r.ok) showAlert(r.data.error || `Command '${cmd}' failed`); else clearAlert();
+  } catch (e) { showAlert(`Command '${cmd}' failed (network timeout)`); }
+}
+for (const [id, cmd] of [
+  ["rover-stop", "stop"], ["rover-follow", "follow"], ["rover-fwd", "forward"],
+  ["rover-left", "left"], ["rover-right", "right"], ["rover-slower", "slower"],
+  ["rover-faster", "faster"], ["rover-arm", "arm"],
+]) {
+  document.getElementById(id).onclick = () => sendRoverCmd(cmd);
+}
+
+function sendDrag(ev) {
+  if (!state.can_target) return;
+  const r = radar.getBoundingClientRect();
+  const x = (ev.clientX - r.left) / r.width;
+  const y = (ev.clientY - r.top) / r.height;
+  const dx = x - 0.5, dy = 0.72 - y;
+  const pan = Math.max(-130, Math.min(130, Math.atan2(dx, Math.max(0.05, dy)) * 180 / Math.PI));
+  const tilt = Math.max(-25, Math.min(50, (0.45 - y) * 70));
+  postJson("target", { auto: false, present: true, pan_deg: pan, tilt_deg: tilt });
+}
+radar.addEventListener("pointerdown", (e) => { if (!state.can_target) return; dragging = true; radar.setPointerCapture(e.pointerId); sendDrag(e); });
+radar.addEventListener("pointermove", (e) => { if (dragging) sendDrag(e); });
+radar.addEventListener("pointerup", () => { dragging = false; });
+
+function resizeCanvas(cv) {
+  const r = cv.getBoundingClientRect();
+  cv.width = Math.max(1, Math.round(r.width * devicePixelRatio));
+  cv.height = Math.max(1, Math.round(r.height * devicePixelRatio));
+}
+function resize() { resizeCanvas(camCanvas); resizeCanvas(radar); }
+addEventListener("resize", resize); resize();
+
+function drawSimCam() {
+  const w = camCanvas.width, h = camCanvas.height;
+  cctx.clearRect(0, 0, w, h);
+  if (state.has_frame) return;
+  cctx.fillStyle = "#0b1018"; cctx.fillRect(0, 0, w, h);
+  // Subtle horizon grid shifted by pan/tilt
+  const pan = state.pan_deg || 0, tilt = state.tilt_deg || 0;
+  cctx.strokeStyle = "#1f2937"; cctx.lineWidth = 1 * devicePixelRatio;
+  for (let a = -180; a <= 180; a += 15) {
+    const u = 0.5 + (a - pan) / 70;
+    if (u >= 0 && u <= 1) { cctx.beginPath(); cctx.moveTo(u * w, 0); cctx.lineTo(u * w, h); cctx.stroke(); }
+  }
+  const hy = (0.5 + tilt / 52) * h;
+  cctx.strokeStyle = "#30363d"; cctx.beginPath(); cctx.moveTo(0, hy); cctx.lineTo(w, hy); cctx.stroke();
+
+  // Deadband box & crosshair
+  const db = state.deadband || 0.06;
+  cctx.save();
+  cctx.setLineDash([6 * devicePixelRatio, 4 * devicePixelRatio]);
+  cctx.strokeStyle = "#58a6ff88"; cctx.lineWidth = 1.5 * devicePixelRatio;
+  cctx.strokeRect((0.5 - db) * w, (0.5 - db) * h, 2 * db * w, 2 * db * h);
+  cctx.restore();
+  cctx.strokeStyle = "#58a6ffaa"; cctx.lineWidth = 1.5 * devicePixelRatio;
+  cctx.beginPath(); cctx.moveTo(w / 2 - 12 * devicePixelRatio, h / 2); cctx.lineTo(w / 2 + 12 * devicePixelRatio, h / 2);
+  cctx.moveTo(w / 2, h / 2 - 12 * devicePixelRatio); cctx.lineTo(w / 2, h / 2 + 12 * devicePixelRatio); cctx.stroke();
+
+  // Detections
+  for (const d of state.detections || []) {
+    const bx = (d.cx - d.w / 2) * w, by = (d.cy - d.h / 2) * h, bw = d.w * w, bh = d.h * h;
+    cctx.strokeStyle = state.locked ? "#3fb950" : "#f0883e";
+    cctx.lineWidth = 3 * devicePixelRatio;
+    cctx.strokeRect(bx, by, bw, bh);
+    cctx.fillStyle = state.locked ? "#3fb95022" : "#f0883e22";
+    cctx.fillRect(bx, by, bw, bh);
+    cctx.fillStyle = "#e6edf3";
+    cctx.font = `${13 * devicePixelRatio}px system-ui, sans-serif`;
+    cctx.fillText(`${d.label || "person"} ${(d.score * 100).toFixed(0)}%`, bx + 4, Math.max(16 * devicePixelRatio, by - 6));
+  }
+}
+
+function drawRadar() {
+  const w = radar.width, h = radar.height;
+  rctx.fillStyle = "#0b1018"; rctx.fillRect(0, 0, w, h);
+  const cx = w * 0.5, cy = h * 0.72, R = Math.min(w * 0.42, h * 0.62);
+  const [pmin, pmax] = state.pan_limits || [-90, 90];
+  const pan = state.pan_deg || 0, tilt = state.tilt_deg || 0, led = state.led_head || 0;
+  const toRad = (deg) => (-90 + deg) * Math.PI / 180;
+
+  // Allowed sweep sector
+  rctx.beginPath(); rctx.moveTo(cx, cy);
+  rctx.arc(cx, cy, R, toRad(pmin), toRad(pmax)); rctx.closePath();
+  rctx.fillStyle = "#161b22"; rctx.fill();
+  rctx.strokeStyle = "#30363d"; rctx.lineWidth = 1.5 * devicePixelRatio; rctx.stroke();
+
+  // Camera FOV cone + LED glow
+  const fov = 35;
+  rctx.beginPath(); rctx.moveTo(cx, cy);
+  rctx.arc(cx, cy, R * 0.92, toRad(pan - fov), toRad(pan + fov)); rctx.closePath();
+  const alpha = 0.12 + (led / 255) * 0.35;
+  rctx.fillStyle = state.locked ? `rgba(63,185,80,${alpha})` : `rgba(242,204,96,${alpha})`;
+  rctx.fill();
+
+  // Turret pointer
+  const px = cx + Math.cos(toRad(pan)) * R * 0.95, py = cy + Math.sin(toRad(pan)) * R * 0.95;
+  rctx.strokeStyle = "#58a6ff"; rctx.lineWidth = 3 * devicePixelRatio;
+  rctx.beginPath(); rctx.moveTo(cx, cy); rctx.lineTo(px, py); rctx.stroke();
+
+  // Simulated person dot (if sim mode)
+  const sp = state.sim_person;
+  if (sp && sp.present) {
+    const sx = cx + Math.cos(toRad(sp.pan_deg)) * R * 0.78, sy = cy + Math.sin(toRad(sp.pan_deg)) * R * 0.78;
+    rctx.beginPath(); rctx.arc(sx, sy, 9 * devicePixelRatio, 0, Math.PI * 2);
+    rctx.fillStyle = "#f0883e"; rctx.fill();
+    rctx.strokeStyle = "#fff"; rctx.lineWidth = 2 * devicePixelRatio; rctx.stroke();
+  }
+
+  // Rover base circle
+  rctx.beginPath(); rctx.arc(cx, cy, 14 * devicePixelRatio, 0, Math.PI * 2);
+  rctx.fillStyle = "#21262d"; rctx.fill();
+  rctx.strokeStyle = "#58a6ff"; rctx.lineWidth = 2 * devicePixelRatio; rctx.stroke();
+
+  // Tilt bar at bottom
+  const bx = w * 0.12, bw = w * 0.76, by = h * 0.88, bh = 10 * devicePixelRatio;
+  const [tmin, tmax] = state.tilt_limits || [-20, 45];
+  rctx.fillStyle = "#21262d"; rctx.fillRect(bx, by, bw, bh);
+  const tFrac = (tilt - tmin) / Math.max(1, tmax - tmin);
+  rctx.fillStyle = "#58a6ff"; rctx.fillRect(bx + tFrac * bw - 4 * devicePixelRatio, by - 4 * devicePixelRatio, 8 * devicePixelRatio, bh + 8 * devicePixelRatio);
+  rctx.fillStyle = "#7d8590"; rctx.font = `${12 * devicePixelRatio}px system-ui, sans-serif`;
+  rctx.fillText(`tilt ${tmin}°`, bx, by - 6 * devicePixelRatio);
+  rctx.fillText(`+${tmax}°`, bx + bw - 36 * devicePixelRatio, by - 6 * devicePixelRatio);
+}
+
+function render() { drawSimCam(); drawRadar(); requestAnimationFrame(render); }
+
+async function poll() {
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 1500);
+    state = await (await fetch("state", { signal: ctl.signal })).json();
+    clearTimeout(timer);
+    if (state.title) { document.getElementById("title").textContent = state.title; document.title = state.title; }
+    document.getElementById("pan").textContent = `${(state.pan_deg || 0).toFixed(1)}°`;
+    document.getElementById("tilt").textContent = `${(state.tilt_deg || 0).toFixed(1)}°`;
+    document.getElementById("led").textContent = `${state.led_head || 0}`;
+    const modeEl = document.getElementById("mode");
+    const m = (state.follow && state.follow.mode) ? state.follow.mode : (state.mode || "disarmed");
+    modeEl.textContent = state.armed ? m : "disarmed";
+    modeEl.className = state.armed ? (state.locked ? "locked" : m) : "disarmed";
+    if (lastArmed === true && !state.armed) clearAlert();
+    lastArmed = !!state.armed;
+
+    const stopBtn = document.getElementById("stop");
+    stopBtn.hidden = !state.can_stop;
+    if (state.can_cmd) {
+      stopBtn.textContent = "Disarm All";
+      stopBtn.title = "Disarm wheels & turret and park turret at (0°, 0°) (node keeps running)";
+    }
+    document.getElementById("rover-bar").hidden = !state.can_cmd;
+    const canDrive = !!(state.can_cmd && state.can_web_drive);
+    for (const id of ["rover-follow", "rover-fwd", "rover-left", "rover-right", "rover-faster"]) {
+      document.getElementById(id).hidden = !canDrive;
+    }
+    document.getElementById("rover-arm").hidden = !(canDrive && !state.armed);
+    document.getElementById("center").hidden = !state.can_center;
+    document.getElementById("auto").hidden = !state.can_target;
+    document.getElementById("hide").hidden = !state.can_target;
+    if (state.sim_person) {
+      document.getElementById("auto").textContent = state.sim_person.auto ? "Pause walk" : "Auto-walk";
+      document.getElementById("hide").textContent = state.sim_person.present ? "Hide person" : "Show person";
+      document.getElementById("hint").textContent = "Simulator: click or drag on the right radar to move the virtual person";
+    }
+    if (state.pan_limits && state.tilt_limits) {
+      document.getElementById("lim-info").textContent = `pan [${state.pan_limits[0]}°, ${state.pan_limits[1]}°] · tilt [${state.tilt_limits[0]}°, ${state.tilt_limits[1]}°]`;
+    }
+    const n = (state.detections || []).length;
+    document.getElementById("det-info").textContent = n ? `${n} detected${state.locked ? " · LOCKED" : ""}` : "no target";
+    document.getElementById("status").textContent = state.status || "";
+
+    if (state.has_frame) {
+      camImg.hidden = false;
+      if (state.frame_version !== lastFrameVersion && !imgLoading) {
+        const v = state.frame_version;
+        imgLoading = true;
+        const imgWatchdog = setTimeout(() => { imgLoading = false; }, 1500);
+        const next = new Image();
+        next.onload = () => { clearTimeout(imgWatchdog); camImg.src = next.src; lastFrameVersion = v; imgLoading = false; };
+        next.onerror = () => { clearTimeout(imgWatchdog); imgLoading = false; };
+        next.src = "frame.jpg?v=" + v;
+      }
+    } else {
+      camImg.hidden = true;
+    }
+  } catch (e) {
+    document.getElementById("status").textContent = "connection lost";
+  }
+  setTimeout(poll, 120);
+}
+poll(); requestAnimationFrame(render);
+</script>
+</body>
+</html>

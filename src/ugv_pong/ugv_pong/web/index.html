@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiDAR Pong</title>
+<style>
+  :root { color-scheme: dark; --bg: #0d1117; --fg: #e6edf3; --dim: #7d8590; --left: #3fb950; --right: #58a6ff; --pt: #d29922; --line: #30363d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; }
+  header { display: flex; gap: 16px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 12px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: #21262d; color: var(--fg); cursor: pointer; }
+  #score { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 2px; }
+  #score .l { color: var(--left); } #score .r { color: var(--right); }
+  #status { color: var(--dim); }
+  main { display: flex; gap: 20px; justify-content: center; align-items: flex-start; flex-wrap: wrap; padding: 0 12px; }
+  #court { width: min(94vw, 800px); aspect-ratio: 1.6; border: 2px solid var(--line); border-radius: 8px; }
+  aside { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #radar { width: 280px; height: 280px; touch-action: none; border: 1px solid var(--line); border-radius: 8px; }
+  aside p { color: var(--dim); max-width: 280px; margin: 0; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LiDAR Pong</h1>
+  <button id="new">New game</button>
+  <span id="score"><span class="l">0</span> : <span class="r">0</span></span>
+  <span id="status">connecting…</span>
+</header>
+<main>
+  <canvas id="court" width="1600" height="1000"></canvas>
+  <aside>
+    <canvas id="radar" width="560" height="560"></canvas>
+    <p id="hint"></p>
+  </aside>
+</main>
+<script>
+"use strict";
+const css = getComputedStyle(document.documentElement);
+const C = (n) => css.getPropertyValue(n).trim();
+const STALE_S = 0.6, WIN = 7;
+
+// ---- data from the rover (or the simulator) ----
+let cfg = null, scanMsg = null, lastEventAt = -1e9;
+let simPlayers = [[0.0, 1.0], [0.0, -1.0]];          // left, right (rover frame: x forward, y left)
+
+// ---- game state, in court units: u across (-0.8..0.8), v up (-0.5..0.5) ----
+const W = 1.6, H = 1.0, PADDLE_U = 0.72, PL = 0.11, BALL = 0.018;
+const game = { score: [0, 0], ball: null, pad: [0, 0], winner: -1, pauseUntil: 0 };
+function serve(towards) {
+  const a = (Math.random() - 0.5) * 0.8;
+  game.ball = { u: 0, v: 0, du: towards * 0.6 * Math.cos(a), dv: 0.6 * Math.sin(a), speed: 0.6 };
+  game.pauseUntil = performance.now() / 1000 + 0.8;
+}
+function newGame() { game.score = [0, 0]; game.winner = -1; serve(Math.random() < 0.5 ? -1 : 1); drawScore(); }
+document.getElementById("new").onclick = () => { ensureAudio(); newGame(); };
+
+// ---- sound ----
+let ac = null;
+function ensureAudio() { if (!ac) ac = new AudioContext(); else if (ac.state !== "running") ac.resume(); }
+function beep(freq, dur = 0.06, vol = 0.15) {
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = "square"; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur);
+  o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
+}
+
+// ---- who controls each paddle: a person seen by the LiDAR, or the computer ----
+function humanTarget(side) {
+  const stale = performance.now() / 1000 - lastEventAt > STALE_S;
+  const p = !stale && scanMsg ? scanMsg[side === 0 ? "left" : "right"] : null;
+  return p ? p.paddle * (H / 2 - PL) : null;           // walking forward moves the paddle up
+}
+function step(dt) {
+  const now = performance.now() / 1000;
+  for (const side of [0, 1]) {
+    const t = humanTarget(side);
+    if (t !== null) game.pad[side] += (t - game.pad[side]) * Math.min(1, dt * 12);
+    else if (game.ball) {                               // computer: follow the ball, but not perfectly
+      const coming = side === 0 ? game.ball.du < 0 : game.ball.du > 0;
+      const goal = coming ? game.ball.v : 0;
+      const d = goal - game.pad[side], maxStep = 0.55 * dt;
+      game.pad[side] += Math.max(-maxStep, Math.min(maxStep, d));
+    }
+    game.pad[side] = Math.max(-(H / 2 - PL), Math.min(H / 2 - PL, game.pad[side]));
+  }
+  const b = game.ball;
+  if (!b || now < game.pauseUntil || game.winner >= 0) return;
+  b.u += b.du * dt; b.v += b.dv * dt;
+  if (Math.abs(b.v) > H / 2 - BALL) { b.v = Math.sign(b.v) * (H / 2 - BALL); b.dv = -b.dv; beep(300); }
+  for (const side of [0, 1]) {
+    const pu = side === 0 ? -PADDLE_U : PADDLE_U;
+    const moving = side === 0 ? b.du < 0 : b.du > 0;
+    if (moving && Math.abs(b.u - pu) < BALL + 0.012 && Math.abs(b.v - game.pad[side]) < PL + BALL) {
+      const off = (b.v - game.pad[side]) / PL;          // -1..1: where on the paddle it hit
+      b.speed = Math.min(1.6, b.speed * 1.07);
+      const ang = off * 0.9;
+      b.du = (side === 0 ? 1 : -1) * b.speed * Math.cos(ang);
+      b.dv = b.speed * Math.sin(ang);
+      beep(side === 0 ? 520 : 660);
+    }
+  }
+  if (Math.abs(b.u) > W / 2) {
+    const scorer = b.u > 0 ? 0 : 1;
+    game.score[scorer]++; drawScore(); beep(180, 0.3);
+    if (game.score[scorer] >= WIN) { game.winner = scorer; game.ball = null; beep(880, 0.5); setTimeout(newGame, 4000); }
+    else serve(scorer === 0 ? 1 : -1);
+  }
+}
+function drawScore() {
+  document.querySelector("#score .l").textContent = game.score[0];
+  document.querySelector("#score .r").textContent = game.score[1];
+}
+
+// ---- drawing: court ----
+const court = document.getElementById("court"), cx = court.getContext("2d");
+const cu = (u) => (u + W / 2) / W * court.width, cv = (v) => (H / 2 - v) / H * court.height;
+function drawCourt() {
+  cx.clearRect(0, 0, court.width, court.height);
+  cx.strokeStyle = C("--line"); cx.lineWidth = 6; cx.setLineDash([24, 24]);
+  cx.beginPath(); cx.moveTo(court.width / 2, 0); cx.lineTo(court.width / 2, court.height); cx.stroke(); cx.setLineDash([]);
+  for (const side of [0, 1]) {
+    const human = humanTarget(side) !== null;
+    cx.fillStyle = side === 0 ? C("--left") : C("--right");
+    cx.globalAlpha = human ? 1 : 0.45;
+    const u = side === 0 ? -PADDLE_U : PADDLE_U;
+    cx.fillRect(cu(u) - 10, cv(game.pad[side] + PL), 20, (2 * PL) / H * court.height);
+    cx.globalAlpha = 1;
+    cx.font = "28px system-ui"; cx.textAlign = side === 0 ? "left" : "right";
+    cx.fillText(human ? (side === 0 ? "LEFT player" : "RIGHT player") : "computer", side === 0 ? 20 : court.width - 20, court.height - 20);  // bottom corners, clear of the paddles
+  }
+  if (game.ball) { cx.fillStyle = C("--fg"); cx.fillRect(cu(game.ball.u) - 14, cv(game.ball.v) - 14, 28, 28); }
+  if (game.winner >= 0) {
+    cx.fillStyle = game.winner === 0 ? C("--left") : C("--right"); cx.font = "bold 110px system-ui"; cx.textAlign = "center";
+    cx.fillText(game.winner === 0 ? "LEFT WINS" : "RIGHT WINS", court.width / 2, court.height / 2 + 40);
+  }
+}
+
+// ---- drawing: radar (rover frame, forward up) ----
+const radar = document.getElementById("radar"), rx = radar.getContext("2d");
+const VIEW_M = 3.0;
+const rs = () => radar.width / 2 / VIEW_M;
+const toPx = (x, y) => [radar.width / 2 - y * rs(), radar.height / 2 - x * rs()];
+const toM = (px, py) => [(radar.height / 2 - py) / rs(), (radar.width / 2 - px) / rs()];
+function wedge(sector, near, far, color) {
+  const [ox, oy] = toPx(0, 0);
+  const a0 = -(sector[1] + 90) * Math.PI / 180, a1 = -(sector[0] + 90) * Math.PI / 180;
+  rx.beginPath(); rx.arc(ox, oy, far * rs(), a0, a1); rx.arc(ox, oy, near * rs(), a1, a0, true); rx.closePath();
+  rx.fillStyle = color + "1e"; rx.fill(); rx.strokeStyle = color + "77"; rx.lineWidth = 2; rx.stroke();
+}
+function drawRadar() {
+  rx.clearRect(0, 0, radar.width, radar.height);
+  if (cfg) { wedge(cfg.left_sector_deg, cfg.near_m, cfg.far_m, C("--left")); wedge(cfg.right_sector_deg, cfg.near_m, cfg.far_m, C("--right")); }
+  rx.fillStyle = C("--line"); const [bx, by] = toPx(0.1, 0.085); rx.fillRect(bx, by, 0.17 * rs(), 0.2 * rs());
+  rx.beginPath(); rx.moveTo(...toPx(0.3, 0)); rx.lineTo(...toPx(0.12, 0.08)); rx.lineTo(...toPx(0.12, -0.08)); rx.closePath();
+  rx.fillStyle = C("--fg"); rx.fill();
+  if (scanMsg) {
+    rx.fillStyle = C("--pt");
+    for (const [x, y] of scanMsg.points) { const [px, py] = toPx(x, y); rx.fillRect(px - 2, py - 2, 4, 4); }
+    for (const [p, col] of [[scanMsg.left, C("--left")], [scanMsg.right, C("--right")]]) {
+      if (!p) continue; const [px, py] = toPx(p.x, p.y);
+      rx.beginPath(); rx.arc(px, py, 16, 0, 2 * Math.PI); rx.strokeStyle = col; rx.lineWidth = 4; rx.stroke();
+    }
+  }
+  if (cfg && cfg.sim) {
+    simPlayers.forEach(([x, y], i) => {
+      const [px, py] = toPx(x, y);
+      rx.beginPath(); rx.arc(px, py, (cfg.player_radius_m || 0.15) * rs(), 0, 2 * Math.PI);
+      rx.fillStyle = (i === 0 ? C("--left") : C("--right")) + "aa"; rx.fill();
+    });
+  }
+}
+
+// ---- simulator: drag the players ----
+let dragging = -1, postPending = false;
+function postPlayers() {
+  if (postPending) return; postPending = true;
+  setTimeout(() => { postPending = false;
+    fetch("hands", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hands: simPlayers }) }); }, 30);
+}
+function evM(e) { const r = radar.getBoundingClientRect(); return toM((e.clientX - r.left) * radar.width / r.width, (e.clientY - r.top) * radar.height / r.height); }
+radar.addEventListener("pointerdown", (e) => {
+  if (!cfg || !cfg.sim) return;
+  const [x, y] = evM(e); let best = -1, bd = 0.4;
+  simPlayers.forEach(([px, py], i) => { const d = Math.hypot(px - x, py - y); if (d < bd) { best = i; bd = d; } });
+  if (best >= 0) { dragging = best; radar.setPointerCapture(e.pointerId); }
+});
+radar.addEventListener("pointermove", (e) => {
+  if (dragging < 0) return; const [x, y] = evM(e);
+  simPlayers[dragging] = [Math.max(-VIEW_M, Math.min(VIEW_M, x)), Math.max(-VIEW_M, Math.min(VIEW_M, y))]; postPlayers();
+});
+radar.addEventListener("pointerup", () => { dragging = -1; });
+// Keyboard for the simulator: W/S move the left player, arrow keys the right one.
+const keys = new Set();
+addEventListener("keydown", (e) => { if (["w", "s", "ArrowUp", "ArrowDown"].includes(e.key)) { keys.add(e.key); e.preventDefault(); } });
+addEventListener("keyup", (e) => keys.delete(e.key));
+function keyMove(dt) {
+  if (!cfg || !cfg.sim || keys.size === 0) return;
+  const sp = 1.2 * dt, k = (a, b) => (keys.has(a) ? sp : 0) - (keys.has(b) ? sp : 0);
+  simPlayers[0][0] = Math.max(-1.3, Math.min(1.3, simPlayers[0][0] + k("w", "s")));
+  simPlayers[1][0] = Math.max(-1.3, Math.min(1.3, simPlayers[1][0] + k("ArrowUp", "ArrowDown")));
+  postPlayers();
+}
+
+// ---- main loop ----
+let last = performance.now() / 1000;
+function frame() {
+  const now = performance.now() / 1000, dt = Math.min(0.05, now - last); last = now;
+  keyMove(dt); step(dt); drawCourt(); drawRadar();
+  const stale = now - lastEventAt > STALE_S;
+  document.getElementById("status").textContent = stale ? "no scans: computer plays both" : (cfg && cfg.sim ? "simulator" : "live LiDAR");
+  requestAnimationFrame(frame);
+}
+fetch("config").then((r) => r.json()).then((c) => {
+  cfg = c;
+  document.getElementById("hint").textContent = c.sim
+    ? "Simulator: drag the players, or use W/S (left) and the arrow keys (right). Drag a player out of the zone and the computer takes over."
+    : "Stand beside the rover, one player each side, 0.3 to 2.5 m away. Walk forward or back to move your paddle. Step away and the computer takes over.";
+  if (c.sim) postPlayers();
+  const es = new EventSource("events");
+  es.onmessage = (e) => { scanMsg = JSON.parse(e.data); lastEventAt = performance.now() / 1000; };
+});
+newGame();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
