@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiDAR theremin</title>
+<style>
+  :root { color-scheme: dark; --bg: #0d1117; --fg: #e6edf3; --dim: #7d8590; --pitch: #58a6ff; --vol: #3fb950; --pt: #d29922; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; }
+  header { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; justify-content: center; padding: 12px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #30363d; background: #21262d; color: var(--fg); cursor: pointer; }
+  button.on { background: #238636; border-color: #2ea043; }
+  label { color: var(--dim); display: flex; gap: 6px; align-items: center; }
+  #note { font-size: 44px; font-weight: 700; min-width: 3.5ch; text-align: center; font-variant-numeric: tabular-nums; }
+  #hz, #status { color: var(--dim); font-variant-numeric: tabular-nums; }
+  canvas { width: min(92vw, 640px); height: min(92vw, 640px); touch-action: none; }
+  p.hint { color: var(--dim); max-width: 640px; text-align: center; margin: 4px 12px 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LiDAR theremin</h1>
+  <button id="sound">Start sound</button>
+  <label>Volume <input id="master" type="range" min="0" max="1" step="0.01" value="0.4"></label>
+  <span id="note">–</span>
+  <span id="hz"></span>
+  <span id="status">connecting…</span>
+</header>
+<canvas id="radar" width="1280" height="1280"></canvas>
+<p class="hint" id="hint"></p>
+<script>
+"use strict";
+const VIEW_M = 1.2;                 // metres from the centre to the edge of the view
+const STALE_S = 0.5;                // silence if no scan arrives for this long
+const canvas = document.getElementById("radar");
+const ctx = canvas.getContext("2d");
+const css = getComputedStyle(document.documentElement);
+const C = (name) => css.getPropertyValue(name).trim();
+let cfg = null, voice = null, lastEventAt = 0;
+let simHands = [[0.0, -0.35], [0.0, 0.9]];   // rover frame: x forward, y left (matches sim.py)
+let dragging = -1;
+
+// Rover frame (x forward, y left) to canvas pixels, forward pointing up.
+const scale = () => canvas.width / 2 / VIEW_M;
+const toPx = (x, y) => [canvas.width / 2 - y * scale(), canvas.height / 2 - x * scale()];
+const toM = (px, py) => [(canvas.height / 2 - py) / scale(), (canvas.width / 2 - px) / scale()];
+
+// ---- sound (Web Audio) ----
+let audio = null;
+function startAudio() {
+  const ac = new AudioContext();
+  const o1 = ac.createOscillator(), o2 = ac.createOscillator();
+  o1.type = "sine"; o2.type = "triangle";
+  const g2 = ac.createGain(); g2.gain.value = 0.12;      // a little brightness
+  const voiceGain = ac.createGain(); voiceGain.gain.value = 0;
+  const master = ac.createGain(); master.gain.value = +document.getElementById("master").value;
+  const lfo = ac.createOscillator(); lfo.frequency.value = 5.5;
+  const lfoDepth = ac.createGain(); lfoDepth.gain.value = 14;   // cents of vibrato
+  lfo.connect(lfoDepth); lfoDepth.connect(o1.detune); lfoDepth.connect(o2.detune);
+  o1.connect(voiceGain); o2.connect(g2); g2.connect(voiceGain);
+  voiceGain.connect(master); master.connect(ac.destination);
+  [o1, o2, lfo].forEach((o) => o.start());
+  audio = { ac, o1, o2, voiceGain, master };
+}
+function setSound(freq, amp) {
+  if (!audio) return;
+  const t = audio.ac.currentTime;
+  if (freq > 0) {
+    audio.o1.frequency.setTargetAtTime(freq, t, 0.04);
+    audio.o2.frequency.setTargetAtTime(freq * 2, t, 0.04);
+  }
+  audio.voiceGain.gain.setTargetAtTime(freq > 0 ? 0.5 * amp : 0, t, 0.06);
+}
+document.getElementById("sound").onclick = (e) => {
+  if (!audio) { startAudio(); e.target.textContent = "Stop sound"; e.target.classList.add("on"); return; }
+  if (audio.ac.state === "running") { audio.ac.suspend(); e.target.textContent = "Start sound"; e.target.classList.remove("on"); }
+  else { audio.ac.resume(); e.target.textContent = "Stop sound"; e.target.classList.add("on"); }
+};
+document.getElementById("master").oninput = (e) => { if (audio) audio.master.gain.setTargetAtTime(+e.target.value, audio.ac.currentTime, 0.05); };
+
+// ---- drawing ----
+function wedge(sector, near, far, color) {
+  const [cx, cy] = toPx(0, 0);
+  // Rover angle a (0 forward, +90 left) is canvas angle -(a + 90) degrees.
+  const a0 = -(sector[1] + 90) * Math.PI / 180, a1 = -(sector[0] + 90) * Math.PI / 180;
+  ctx.beginPath();
+  ctx.arc(cx, cy, far * scale(), a0, a1);
+  ctx.arc(cx, cy, near * scale(), a1, a0, true);
+  ctx.closePath();
+  ctx.fillStyle = color + "22"; ctx.fill();
+  ctx.strokeStyle = color + "88"; ctx.lineWidth = 2; ctx.stroke();
+}
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const [cx, cy] = toPx(0, 0);
+  ctx.strokeStyle = "#30363d"; ctx.lineWidth = 2;
+  for (const r of [0.5, 1.0]) { ctx.beginPath(); ctx.arc(cx, cy, r * scale(), 0, 2 * Math.PI); ctx.stroke(); }
+  ctx.fillStyle = C("--dim"); ctx.font = "22px system-ui";
+  ctx.fillText("1 m", cx + 6, cy - 1.0 * scale() + 24);
+  if (cfg) {
+    wedge(cfg.pitch_sector_deg, cfg.near_m, cfg.far_m, C("--pitch"));
+    wedge(cfg.volume_sector_deg, cfg.near_m, cfg.far_m, C("--vol"));
+    ctx.font = "26px system-ui";
+    ctx.fillStyle = C("--pitch"); ctx.fillText("pitch", ...toPx(0.02, -cfg.far_m + 0.05));
+    ctx.fillStyle = C("--vol"); ctx.fillText("volume", ...toPx(0.02, cfg.far_m - 0.02).map((v, i) => i ? v : v - 80));
+  }
+  // rover body (about 0.2 m x 0.17 m) with a forward arrow
+  ctx.fillStyle = "#30363d";
+  const [rx, ry] = toPx(0.1, 0.085);
+  ctx.fillRect(rx, ry, 0.17 * scale(), 0.2 * scale());
+  ctx.beginPath(); ctx.moveTo(...toPx(0.16, 0)); ctx.lineTo(...toPx(0.06, 0.05)); ctx.lineTo(...toPx(0.06, -0.05)); ctx.closePath();
+  ctx.fillStyle = C("--fg"); ctx.fill();
+  if (voice) {
+    ctx.fillStyle = C("--pt");
+    for (const [x, y] of voice.points) { const [px, py] = toPx(x, y); ctx.fillRect(px - 3, py - 3, 6, 6); }
+    for (const [h, col] of [[voice.pitch_hand, C("--pitch")], [voice.volume_hand, C("--vol")]]) {
+      if (!h) continue;
+      const [px, py] = toPx(h.x, h.y);
+      ctx.beginPath(); ctx.arc(px, py, 22, 0, 2 * Math.PI); ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.stroke();
+    }
+  }
+  if (cfg && cfg.sim) {
+    simHands.forEach(([x, y], i) => {
+      const [px, py] = toPx(x, y);
+      ctx.beginPath(); ctx.arc(px, py, (cfg.hand_radius_m || 0.04) * scale(), 0, 2 * Math.PI);
+      ctx.fillStyle = (i === 0 ? C("--pitch") : C("--vol")) + "aa"; ctx.fill();
+      ctx.fillStyle = C("--fg"); ctx.font = "22px system-ui";
+      ctx.fillText(i === 0 ? "right hand" : "left hand", px + 30, py + 8);
+    });
+  }
+  requestAnimationFrame(draw);
+}
+
+// ---- simulator: drag the hands ----
+let postPending = false;
+function postHands() {
+  if (postPending) return;
+  postPending = true;
+  setTimeout(() => {
+    postPending = false;
+    fetch("hands", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hands: simHands }) });
+  }, 30);
+}
+function eventM(e) {
+  const r = canvas.getBoundingClientRect();
+  return toM((e.clientX - r.left) * canvas.width / r.width, (e.clientY - r.top) * canvas.height / r.height);
+}
+canvas.addEventListener("pointerdown", (e) => {
+  if (!cfg || !cfg.sim) return;
+  const [x, y] = eventM(e);
+  let best = -1, bestD = 0.12;
+  simHands.forEach(([hx, hy], i) => { const d = Math.hypot(hx - x, hy - y); if (d < bestD) { best = i; bestD = d; } });
+  if (best >= 0) { dragging = best; canvas.setPointerCapture(e.pointerId); }
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (dragging < 0) return;
+  const [x, y] = eventM(e);
+  simHands[dragging] = [Math.max(-VIEW_M, Math.min(VIEW_M, x)), Math.max(-VIEW_M, Math.min(VIEW_M, y))];
+  postHands();
+});
+canvas.addEventListener("pointerup", () => { dragging = -1; });
+
+// ---- data ----
+function onVoice(v) {
+  voice = v; lastEventAt = performance.now() / 1000;
+  document.getElementById("note").textContent = v.note || "–";
+  document.getElementById("hz").textContent = v.freq_hz > 0 ? `${v.freq_hz.toFixed(1)} Hz · vol ${(v.amp * 100).toFixed(0)}%` : "no hand on the right";
+  setSound(v.freq_hz, v.amp);
+}
+setInterval(() => {
+  const stale = performance.now() / 1000 - lastEventAt > STALE_S;
+  document.getElementById("status").textContent = stale ? "no scans" : (cfg && cfg.sim ? "simulator" : "live LiDAR");
+  if (stale) setSound(0, 0);
+}, 100);
+fetch("config").then((r) => r.json()).then((c) => {
+  cfg = c;
+  document.getElementById("hint").textContent = c.sim
+    ? "Simulator: drag the hands. Right side of the rover sets the pitch (closer is higher); left side is the volume loop (closer is quieter)."
+    : "Hold a hand to the rover's right to play (closer is higher); bring the other hand to its left to make it quieter.";
+  if (c.sim) postHands();
+  const es = new EventSource("events");
+  es.onmessage = (e) => onVoice(JSON.parse(e.data));
+});
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
