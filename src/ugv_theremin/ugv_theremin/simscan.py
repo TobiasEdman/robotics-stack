@@ -13,7 +13,7 @@ from typing import Iterable, Optional, Tuple
 from .mapping import Scan, ThereminConfig, lidar_to_rover_deg
 
 HAND_RADIUS_M = 0.04
-MAST_RANGE_M = 0.05  # rover README: rear mast returns 2.7-6.5 cm
+MAST_RANGE_M = 0.05  # measured on our Waveshare UGV Rover PT: rear mast returns 2.7-6.5 cm
 MAST_HALF_WIDTH_DEG = 8.0
 ROOM_HALF_SIZE_M = 2.5
 

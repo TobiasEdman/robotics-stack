@@ -48,12 +48,16 @@ let simPlayers = [[0.0, 1.0], [0.0, -1.0]];          // left, right (rover frame
 // ---- game state, in court units: u across (-0.8..0.8), v up (-0.5..0.5) ----
 const W = 1.6, H = 1.0, PADDLE_U = 0.72, PL = 0.11, BALL = 0.018;
 const game = { score: [0, 0], ball: null, pad: [0, 0], winner: -1, pauseUntil: 0 };
+let resetTimer = null;
 function serve(towards) {
   const a = (Math.random() - 0.5) * 0.8;
   game.ball = { u: 0, v: 0, du: towards * 0.6 * Math.cos(a), dv: 0.6 * Math.sin(a), speed: 0.6 };
   game.pauseUntil = performance.now() / 1000 + 0.8;
 }
-function newGame() { game.score = [0, 0]; game.winner = -1; serve(Math.random() < 0.5 ? -1 : 1); drawScore(); }
+function newGame() {
+  if (resetTimer !== null) { clearTimeout(resetTimer); resetTimer = null; }
+  game.score = [0, 0]; game.winner = -1; serve(Math.random() < 0.5 ? -1 : 1); drawScore();
+}
 document.getElementById("new").onclick = () => { ensureAudio(); newGame(); };
 
 // ---- sound ----
@@ -88,25 +92,32 @@ function step(dt) {
   }
   const b = game.ball;
   if (!b || now < game.pauseUntil || game.winner >= 0) return;
-  b.u += b.du * dt; b.v += b.dv * dt;
-  if (Math.abs(b.v) > H / 2 - BALL) { b.v = Math.sign(b.v) * (H / 2 - BALL); b.dv = -b.dv; beep(300); }
-  for (const side of [0, 1]) {
-    const pu = side === 0 ? -PADDLE_U : PADDLE_U;
-    const moving = side === 0 ? b.du < 0 : b.du > 0;
-    if (moving && Math.abs(b.u - pu) < BALL + 0.012 && Math.abs(b.v - game.pad[side]) < PL + BALL) {
-      const off = (b.v - game.pad[side]) / PL;          // -1..1: where on the paddle it hit
-      b.speed = Math.min(1.6, b.speed * 1.07);
-      const ang = off * 0.9;
-      b.du = (side === 0 ? 1 : -1) * b.speed * Math.cos(ang);
-      b.dv = b.speed * Math.sin(ang);
-      beep(side === 0 ? 520 : 660);
+  const subSteps = Math.max(1, Math.ceil(dt / 0.01)), subDt = dt / subSteps;
+  for (let s = 0; s < subSteps; s++) {
+    b.u += b.du * subDt; b.v += b.dv * subDt;
+    if (Math.abs(b.v) > H / 2 - BALL) { b.v = Math.sign(b.v) * (H / 2 - BALL); b.dv = -b.dv; beep(300); }
+    for (const side of [0, 1]) {
+      const pu = side === 0 ? -PADDLE_U : PADDLE_U;
+      const moving = side === 0 ? b.du < 0 : b.du > 0;
+      if (moving && Math.abs(b.u - pu) < BALL + 0.012 && Math.abs(b.v - game.pad[side]) < PL + BALL) {
+        const off = (b.v - game.pad[side]) / PL;          // -1..1: where on the paddle it hit
+        b.speed = Math.min(1.6, b.speed * 1.07);
+        const ang = off * 0.9;
+        b.du = (side === 0 ? 1 : -1) * b.speed * Math.cos(ang);
+        b.dv = b.speed * Math.sin(ang);
+        beep(side === 0 ? 520 : 660);
+      }
     }
-  }
-  if (Math.abs(b.u) > W / 2) {
-    const scorer = b.u > 0 ? 0 : 1;
-    game.score[scorer]++; drawScore(); beep(180, 0.3);
-    if (game.score[scorer] >= WIN) { game.winner = scorer; game.ball = null; beep(880, 0.5); setTimeout(newGame, 4000); }
-    else serve(scorer === 0 ? 1 : -1);
+    if (Math.abs(b.u) > W / 2) {
+      const scorer = b.u > 0 ? 0 : 1;
+      game.score[scorer]++; drawScore(); beep(180, 0.3);
+      if (game.score[scorer] >= WIN) {
+        game.winner = scorer; game.ball = null; beep(880, 0.5);
+        resetTimer = setTimeout(() => { resetTimer = null; newGame(); }, 4000);
+      }
+      else serve(scorer === 0 ? 1 : -1);
+      break;
+    }
   }
 }
 function drawScore() {

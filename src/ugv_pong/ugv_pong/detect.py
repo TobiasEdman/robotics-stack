@@ -15,21 +15,22 @@ from ugv_theremin.mapping import Scan, lidar_to_rover_deg, scan_points
 
 @dataclass
 class PongConfig:
-    forward_offset_deg: float = -90.0  # LiDAR angle that points forward (rover README)
+    forward_offset_deg: float = -90.0  # LiDAR angle pointing forward (measured on our Waveshare UGV Rover PT; 0.0 in sim)
     angle_sign: float = 1.0
     left_sector_deg: Tuple[float, float] = (20.0, 160.0)
     right_sector_deg: Tuple[float, float] = (-160.0, -20.0)
     near_m: float = 0.30  # closer is the rover itself, or someone leaning over it
     far_m: float = 2.50  # beyond this is the room, not a player
-    cluster_m: float = 0.35  # points this close to the nearest one belong to the same person
+    cluster_m: float = 0.35  # points within this distance belong to the same cluster
+    max_width_m: float = 0.80  # wider clusters (for example walls) are rejected
     min_points: int = 3  # fewer returns is noise, not a person
     court_half_m: float = 1.0  # walking this far forward or back moves the paddle to the end
 
     def __post_init__(self) -> None:
         if not 0 < self.near_m < self.far_m:
             raise ValueError("need 0 < near_m < far_m")
-        if self.court_half_m <= 0 or self.cluster_m <= 0 or self.min_points < 1:
-            raise ValueError("court_half_m and cluster_m must be positive, min_points at least 1")
+        if self.court_half_m <= 0 or self.cluster_m <= 0 or self.max_width_m <= 0 or self.min_points < 1:
+            raise ValueError("court_half_m, cluster_m and max_width_m must be positive, min_points at least 1")
 
 
 @dataclass
@@ -43,8 +44,15 @@ class Player:
         return {"x": round(self.x, 3), "y": round(self.y, 3), "paddle": round(self.paddle, 3), "points": self.points}
 
 
+def _cluster_width(comp: List[Tuple[float, float, float]]) -> float:
+    """Fast 2-pass lower-bound/approximate diameter of a 2D point cluster."""
+    p0 = comp[0]
+    p1 = max(comp, key=lambda p: math.hypot(p[1] - p0[1], p[2] - p0[2]))
+    return max(math.hypot(p[1] - p1[1], p[2] - p1[2]) for p in comp)
+
+
 def find_player(scan: Scan, sector_deg: Tuple[float, float], cfg: PongConfig) -> Optional[Player]:
-    """The person nearest the rover in a sector, as the centre of their cluster of returns."""
+    """The nearest person-sized cluster of returns in a sector."""
     lo, hi = sector_deg
     pts: List[Tuple[float, float, float]] = []
     for i, r in enumerate(scan.ranges):
@@ -56,12 +64,34 @@ def find_player(scan: Scan, sector_deg: Tuple[float, float], cfg: PongConfig) ->
             pts.append((r, r * math.cos(t), r * math.sin(t)))
     if len(pts) < cfg.min_points:
         return None
-    _, x0, y0 = min(pts)
-    cluster = [(x, y) for _, x, y in pts if math.hypot(x - x0, y - y0) <= cfg.cluster_m]
-    if len(cluster) < cfg.min_points:
+    # Connected-component clustering by Euclidean distance avoids +/-180 deg wrap
+    # splits and prevents a single closer stray return from masking a real player.
+    visited = [False] * len(pts)
+    candidates: List[List[Tuple[float, float, float]]] = []
+    cluster_m = cfg.cluster_m
+    for start in range(len(pts)):
+        if visited[start]:
+            continue
+        visited[start] = True
+        queue = [start]
+        comp: List[Tuple[float, float, float]] = []
+        while queue:
+            idx = queue.pop()
+            p = pts[idx]
+            comp.append(p)
+            for j in range(len(pts)):
+                if not visited[j]:
+                    q = pts[j]
+                    if math.hypot(p[1] - q[1], p[2] - q[2]) <= cluster_m:
+                        visited[j] = True
+                        queue.append(j)
+        if len(comp) >= cfg.min_points and _cluster_width(comp) <= cfg.max_width_m:
+            candidates.append(comp)
+    if not candidates:
         return None
-    cx = sum(x for x, _ in cluster) / len(cluster)
-    cy = sum(y for _, y in cluster) / len(cluster)
+    cluster = min(candidates, key=lambda comp: min(r for r, _, _ in comp))
+    cx = sum(x for _, x, _ in cluster) / len(cluster)
+    cy = sum(y for _, _, y in cluster) / len(cluster)
     paddle = max(-1.0, min(1.0, cx / cfg.court_half_m))
     return Player(x=cx, y=cy, paddle=paddle, points=len(cluster))
 

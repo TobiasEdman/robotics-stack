@@ -25,8 +25,50 @@ PAGE = Path(__file__).with_name("web") / "index.html"
 MAX_HANDS = 4
 MAX_BODY = 4096
 HAND_LIMIT_M = 3.0
+REQUEST_TIMEOUT_S = 10.0
+MAX_CONNECTIONS = 16
 
 HandsCallback = Callable[[List[Tuple[float, float]]], None]
+
+
+class _BoundedHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer that caps concurrent open client connections."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, server_address, handler_class, max_connections: int = MAX_CONNECTIONS) -> None:
+        self._conn_slots = threading.Semaphore(max_connections)
+        super().__init__(server_address, handler_class)
+
+    def process_request(self, request, client_address) -> None:
+        if not self._conn_slots.acquire(blocking=False):
+            body = b"too many clients\n"
+            resp = (
+                b"HTTP/1.1 503 Service Unavailable\r\n"
+                b"Content-Type: text/plain\r\n"
+                + f"Content-Length: {len(body)}\r\n".encode("ascii")
+                + b"Connection: close\r\n\r\n"
+                + body
+            )
+            try:
+                request.settimeout(1.0)
+                request.sendall(resp)
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._conn_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._conn_slots.release()
 
 
 class ThereminServer:
@@ -38,17 +80,24 @@ class ThereminServer:
         on_hands: Optional[HandsCallback] = None,
         extra_config: Optional[dict] = None,
         page: Path = PAGE,
+        max_connections: int = MAX_CONNECTIONS,
+        request_timeout: float = REQUEST_TIMEOUT_S,
     ) -> None:
+        if max_connections < 1:
+            raise ValueError("max_connections must be at least 1")
+        if request_timeout <= 0:
+            raise ValueError("request_timeout must be positive")
         self.cfg = cfg  # any dataclass; sent to the page as /config
         self.on_hands = on_hands  # set only in the simulator
         self.extra_config = extra_config or {}
         self.page = page  # other LiDAR demos (for example ugv_pong) serve their own page
+        self.request_timeout = request_timeout
         self._cond = threading.Condition()
         self._seq = 0
         self._message = ""
         self._stopping = False
-        self._httpd = ThreadingHTTPServer((host, port), self._handler_class())
-        self._httpd.daemon_threads = True
+        self._stopped = False
+        self._httpd = _BoundedHTTPServer((host, port), self._handler_class(), max_connections=max_connections)
         self._thread: Optional[threading.Thread] = None
 
     @property
@@ -70,10 +119,15 @@ class ThereminServer:
         self._thread.start()
 
     def stop(self) -> None:
+        if self._stopped:
+            return
+        self._stopped = True
         with self._cond:
             self._stopping = True
             self._cond.notify_all()
-        self._httpd.shutdown()
+        if self._thread is not None:
+            self._httpd.shutdown()
+            self._thread.join(timeout=2.0)
         self._httpd.server_close()
 
     def config_dict(self) -> dict:
@@ -94,15 +148,19 @@ class ThereminServer:
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
+            timeout = server.request_timeout
 
             def log_message(self, fmt, *args):  # quiet: one line per request is too noisy
                 pass
 
-            def _send(self, code: int, body: bytes, ctype: str) -> None:
+            def _send(self, code: int, body: bytes, ctype: str, close: bool = False) -> None:
                 self.send_response(code)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
+                if close:
+                    self.close_connection = True
+                    self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(body)
 
@@ -138,15 +196,19 @@ class ThereminServer:
 
             def do_POST(self):
                 if self.path != "/hands" or server.on_hands is None:
-                    self._send(404, b"not found\n", "text/plain")
+                    self._send(404, b"not found\n", "text/plain", close=True)
+                    return
+                ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                if ctype != "application/json":
+                    self._send(415, b"Content-Type must be application/json\n", "text/plain", close=True)
                     return
                 try:
                     n = int(self.headers.get("Content-Length", "0"))
                     if n <= 0 or n > MAX_BODY:
                         raise ValueError("bad length")
                     hands = parse_hands(json.loads(self.rfile.read(n)))
-                except (ValueError, TypeError, KeyError, IndexError):
-                    self._send(400, b"bad request\n", "text/plain")
+                except (ValueError, TypeError, KeyError, IndexError, OverflowError):
+                    self._send(400, b"bad request\n", "text/plain", close=True)
                     return
                 server.on_hands(hands)
                 self._send(204, b"", "text/plain")

@@ -23,15 +23,25 @@ Press **Start sound**, then drag the two hands.
 colcon build --packages-select ugv_theremin && source install/setup.bash
 ros2 launch ugv_bringup lidar.launch.py           # terminal 1
 ros2 run ugv_theremin theremin                    # terminal 2
-# open http://127.0.0.1:8090/ (or pass --ros-args -p host:=<rover-ip>)
+# On your laptop (recommended — keeps the server bound to loopback):
+ssh -L 8090:127.0.0.1:8090 <user>@<rover>
+# then open http://127.0.0.1:8090/
 ```
 
+To bind directly to a network interface instead of SSH forwarding, pass
+`--ros-args -p host:=<rover-ip>`. **Note:** that serves the page and `/events`
+(live scan points within 1.5 m and detected hands) **without a login** to everyone
+on that network.
+
 Parameters (`--ros-args -p name:=value`): `scan_topic` (`/scan`), `host` (`127.0.0.1`),
-`port` (`8090`), `forward_offset_deg` (`-90`, the LiDAR angle that points forward, from
-the rover README), `angle_sign` (`1`; use `-1` if left and right come out swapped),
-`near_m` (`0.10`, closer returns are ignored because the rear mast reads 2.7-6.5 cm),
-`far_m` (`0.60`), `scale` (`minor_pentatonic`, `major_pentatonic`, `major`,
-`chromatic` or `none`).
+`port` (`8090`), `forward_offset_deg` (`-90`, the LiDAR angle that points forward,
+measured on our Waveshare UGV Rover PT), `angle_sign` (`1`; use `-1` if left and right
+come out swapped), `near_m` (`0.10`, closer returns are ignored because the rear mast
+on our rover measured 2.7–6.5 cm), `far_m` (`0.60`), `scale` (`minor_pentatonic`,
+`major_pentatonic`, `major`, `chromatic` or `none`).
+
+**Simulation:** this repository's URDF (`ugv_description`) mounts the LiDAR at yaw `0`,
+so in Gazebo simulation pass `--ros-args -p forward_offset_deg:=0.0`.
 
 **First run on the rover:** check that a hand held to the rover's right shows up in the
 blue zone on the page. If it shows up elsewhere, adjust `forward_offset_deg` or

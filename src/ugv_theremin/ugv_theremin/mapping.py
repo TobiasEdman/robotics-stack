@@ -4,8 +4,9 @@ Pure Python with no ROS dependency, so it runs and is tested on any machine.
 
 Frames: the LiDAR reports angles in its own frame. The rover frame has 0 degrees
 pointing forward and angles growing counter-clockwise (left is +90), as in ROS
-REP-103. ``forward_offset_deg`` is the LiDAR angle that points forward; the rover
-README gives -90 for this rover.
+REP-103. ``forward_offset_deg`` is the LiDAR angle that points forward; measured as -90
+on our Waveshare UGV Rover PT (in this repository's Gazebo simulation, the URDF
+mounts the LiDAR at yaw 0, so pass ``forward_offset_deg:=0.0``).
 
 Playing: the right side of the rover is the pitch antenna (closer hand, higher
 note); the left side is the volume loop (closer hand, quieter, as on a real
@@ -52,11 +53,11 @@ class Hand:
 
 @dataclass
 class ThereminConfig:
-    forward_offset_deg: float = -90.0  # LiDAR angle that points forward (rover README)
+    forward_offset_deg: float = -90.0  # LiDAR angle pointing forward (measured on our Waveshare UGV Rover PT; 0.0 in sim)
     angle_sign: float = 1.0  # -1 if the LiDAR turns clockwise
     pitch_sector_deg: Tuple[float, float] = (-150.0, -30.0)  # right side
     volume_sector_deg: Tuple[float, float] = (30.0, 150.0)  # left side
-    near_m: float = 0.10  # ignore closer returns (rear mast reads 2.7-6.5 cm)
+    near_m: float = 0.10  # ignore closer returns (measured rear mast returns 2.7-6.5 cm on our rover)
     far_m: float = 0.60  # edge of the playing zone
     min_points: int = 2  # returns needed to count as a hand (rejects single spikes)
     base_hz: float = 220.0  # note at the far edge (A3)

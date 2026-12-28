@@ -24,14 +24,29 @@ view, or use W/S for the left player and the arrow keys for the right one.
 colcon build --packages-select ugv_theremin ugv_pong && source install/setup.bash
 ros2 launch ugv_bringup lidar.launch.py           # terminal 1
 ros2 run ugv_pong pong                            # terminal 2
-# open http://127.0.0.1:8091/ (or pass --ros-args -p host:=<rover-ip>)
+# On your laptop (recommended — keeps the server bound to loopback):
+ssh -L 8091:127.0.0.1:8091 <user>@<rover>
+# then open http://127.0.0.1:8091/
 ```
 
+To bind directly to a network interface instead of SSH forwarding, pass
+`--ros-args -p host:=<rover-ip>`. **Note:** that serves the game page and `/events`
+(live scan points within 3 m and detected players) **without a login** to everyone
+on that network.
+
 Parameters (`--ros-args -p name:=value`): `scan_topic` (`/scan`), `host` (`127.0.0.1`),
-`port` (`8091`), `forward_offset_deg` (`-90`), `angle_sign` (`1`), `near_m` (`0.30`),
+`port` (`8091`), `forward_offset_deg` (`-90`, measured on our Waveshare UGV Rover PT),
+`angle_sign` (`1`; use `-1` if left and right come out swapped), `near_m` (`0.30`),
 `far_m` (`2.50`), `court_half_m` (`1.0`: how far forward or back moves the paddle to
 the end). Same first-run check as the theremin: a person on the rover's left must
 show up in the green zone.
+
+**Simulation:** this repository's URDF (`ugv_description`) mounts the LiDAR at yaw `0`,
+so in Gazebo simulation pass `--ros-args -p forward_offset_deg:=0.0`.
+
+**Side-sector clutter:** wide clusters (wider than `0.80 m`, such as walls) are ignored,
+but narrow furniture or table legs within `0.3–2.5 m` in a side sector can still be
+treated as a player.
 
 ## Tests
 

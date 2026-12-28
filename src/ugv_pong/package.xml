@@ -8,6 +8,7 @@
   <license>Apache-2.0</license>
   <exec_depend>ugv_theremin</exec_depend>
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>ugv_theremin</test_depend>

@@ -23,6 +23,8 @@ and contains no Waveshare code.
 | `ugv_sim` | Gazebo Harmonic simulation, with a mock ESP32 that the real driver connects to |
 | `ugv_bringup` | Launch files for the hardware, the simulation, the LiDAR and the camera |
 | `ugv_lights` | The rover's two lamps as named signals that other nodes ask for |
+| `ugv_theremin` | Read-only LiDAR theremin demo: plays browser Web Audio notes from hand positions around the rover |
+| `ugv_pong` | Read-only LiDAR Pong demo: two players beside the rover control the paddles in the browser |
 | `uav_description` | Scaffold for a future UAV description; nothing in it works yet |
 
 `scripts/rover/inventory.sh` reports a rover's software, hardware and network

@@ -5,7 +5,11 @@ to the ESP32, so the wheels, turret and LEDs never move.
 
     ros2 launch ugv_bringup lidar.launch.py          # in one terminal
     ros2 run ugv_theremin theremin                   # in another
-    # then open http://127.0.0.1:8090/ (or pass -p host:=<rover-ip>)
+    # Recommended from a laptop (keeps the server on loopback):
+    #   ssh -L 8090:127.0.0.1:8090 <user>@<rover>
+    # then open http://127.0.0.1:8090/
+    # Passing -p host:=<rover-ip> exposes live nearby scan points and detected
+    # hands on /events without a login to everyone on that network.
 """
 from __future__ import annotations
 
@@ -14,27 +18,34 @@ from .server import ThereminServer
 
 try:
     import rclpy
+    from rcl_interfaces.msg import ParameterDescriptor
+    from rclpy.executors import ExternalShutdownException
     from rclpy.node import Node as _RosNode
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import LaserScan
 except ImportError:  # allow importing the package without ROS
     rclpy = None
+    ParameterDescriptor = None
+    ExternalShutdownException = Exception
     _RosNode = object
     qos_profile_sensor_data = 10
     LaserScan = object
 
 
 class ThereminNode(_RosNode):
-    def __init__(self) -> None:
-        super().__init__("theremin")
+    def __init__(self, **kwargs) -> None:
+        super().__init__("theremin", **kwargs)
+        self.server = None
         defaults = ThereminConfig()
+        # Accept int or float overrides (e.g. -p angle_sign:=-1 or -p forward_offset_deg:=-90).
+        numbers = ParameterDescriptor(dynamic_typing=True)
         self.declare_parameter("scan_topic", "/scan")
         self.declare_parameter("host", "127.0.0.1")
         self.declare_parameter("port", 8090)
-        self.declare_parameter("forward_offset_deg", defaults.forward_offset_deg)
-        self.declare_parameter("angle_sign", defaults.angle_sign)
-        self.declare_parameter("near_m", defaults.near_m)
-        self.declare_parameter("far_m", defaults.far_m)
+        self.declare_parameter("forward_offset_deg", defaults.forward_offset_deg, numbers)
+        self.declare_parameter("angle_sign", defaults.angle_sign, numbers)
+        self.declare_parameter("near_m", defaults.near_m, numbers)
+        self.declare_parameter("far_m", defaults.far_m, numbers)
         self.declare_parameter("scale", defaults.scale)
         g = lambda name: self.get_parameter(name).value  # noqa: E731
         self.cfg = ThereminConfig(
@@ -53,6 +64,11 @@ class ThereminNode(_RosNode):
         scan = Scan(angle_min=msg.angle_min, angle_increment=msg.angle_increment, ranges=msg.ranges)
         self.server.publish(play(scan, self.cfg))
 
+    def destroy_node(self) -> bool:
+        if self.server is not None:
+            self.server.stop()
+        return super().destroy_node()
+
 
 def main(args=None) -> None:
     if rclpy is None:
@@ -61,13 +77,11 @@ def main(args=None) -> None:
     node = ThereminNode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        node.server.stop()
         node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == "__main__":

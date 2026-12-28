@@ -63,14 +63,63 @@ def test_nearest_person_wins_and_is_not_averaged_with_a_second():
 
 
 def test_a_few_stray_points_are_not_a_player():
+    from ugv_theremin.mapping import Scan, lidar_to_rover_deg
+
     cfg = PongConfig()
     n = 360
+    inc = 2 * math.pi / n
+    angle_min = -math.pi
     ranges = [math.inf] * n
-    ranges[0] = 1.0  # one stray return on the left (LiDAR angle -180 = rover +90)
+    # Place min_points - 1 (2) adjacent returns in the left sector (rover +90, +91 deg).
+    for rover_deg in (90.0, 91.0):
+        lidar_deg = rover_deg / cfg.angle_sign + cfg.forward_offset_deg
+        idx = round((math.radians(lidar_deg) - angle_min) / inc) % n
+        assert cfg.left_sector_deg[0] <= lidar_to_rover_deg(angle_min + idx * inc, cfg) <= cfg.left_sector_deg[1]
+        ranges[idx] = 1.0
+    s = Scan(angle_min=angle_min, angle_increment=inc, ranges=ranges)
+    assert find_player(s, cfg.left_sector_deg, cfg) is None
+    # Adding a 3rd adjacent return crosses min_points and detects a player.
+    idx3 = round((math.radians(92.0 / cfg.angle_sign + cfg.forward_offset_deg) - angle_min) / inc) % n
+    ranges[idx3] = 1.0
+    p = find_player(s, cfg.left_sector_deg, cfg)
+    assert p is not None and p.points == 3
+
+
+def test_scattered_points_in_sector_are_not_a_player():
     from ugv_theremin.mapping import Scan
 
-    s = Scan(angle_min=-math.pi, angle_increment=2 * math.pi / n, ranges=ranges)
+    cfg = PongConfig()
+    n = 360
+    inc = 2 * math.pi / n
+    angle_min = -math.pi
+    ranges = [math.inf] * n
+    # Four points in the left sector, each > cluster_m (0.35 m) apart.
+    for rover_deg, dist in ((30.0, 1.0), (65.0, 1.5), (105.0, 1.0), (145.0, 1.8)):
+        lidar_deg = rover_deg / cfg.angle_sign + cfg.forward_offset_deg
+        idx = round((math.radians(lidar_deg) - angle_min) / inc) % n
+        ranges[idx] = dist
+    s = Scan(angle_min=angle_min, angle_increment=inc, ranges=ranges)
     assert find_player(s, cfg.left_sector_deg, cfg) is None
+
+
+def test_stray_closer_return_does_not_hide_player():
+    cfg = PongConfig()
+    s = scan([(0.4, 1.4)], cfg)
+    # Inject one closer stray return at (0.0, 0.5) (rover +90 deg) in front of the player.
+    lidar_deg = 90.0 / cfg.angle_sign + cfg.forward_offset_deg
+    idx = round((math.radians(lidar_deg) - s.angle_min) / s.angle_increment) % len(s.ranges)
+    s.ranges[idx] = 0.5
+    p = find_player(s, cfg.left_sector_deg, cfg)
+    assert p is not None
+    assert p.paddle == pytest.approx(0.4, abs=0.08)
+
+
+def test_wide_wall_in_sector_is_rejected():
+    cfg = PongConfig()
+    # A square room with half-size 1.5 m puts flat walls inside [near_m, far_m].
+    s = synth_scan([], cfg, hand_radius_m=PLAYER_RADIUS_M, room_half_size_m=1.5)
+    assert find_player(s, cfg.left_sector_deg, cfg) is None
+    assert find_player(s, cfg.right_sector_deg, cfg) is None
 
 
 def test_bad_config_is_rejected():

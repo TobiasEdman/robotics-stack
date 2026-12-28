@@ -36,7 +36,7 @@ def test_wrap_deg():
     assert wrap_deg(0) == 0
 
 
-def test_forward_offset_from_rover_readme():
+def test_default_forward_offset_maps_lidar_to_rover_frame():
     cfg = ThereminConfig()  # forward is LiDAR -90 degrees
     assert lidar_to_rover_deg(math.radians(-90), cfg) == pytest.approx(0)
     assert lidar_to_rover_deg(math.radians(0), cfg) == pytest.approx(90)  # left

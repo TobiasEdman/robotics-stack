@@ -1,5 +1,8 @@
 import json
 import math
+import socket
+import time
+import urllib.error
 import urllib.request
 
 import pytest
@@ -67,13 +70,94 @@ def test_post_hands_reaches_simulator(sim_server):
     assert received == [[(0.0, -0.3)]]
 
 
-@pytest.mark.parametrize("body", [b'{"nope": 1}', b'{"hands": [[]]}', b'not json'])
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"nope": 1}',
+        b'{"hands": [[]]}',
+        b'not json',
+        b'{"hands": [[' + b'9' * 400 + b', 0]]}',
+    ],
+)
 def test_bad_post_is_rejected(sim_server, body):
     srv, _, received = sim_server
-    req = urllib.request.Request(_url(srv, "/hands"), data=body, method="POST")
+    req = urllib.request.Request(
+        _url(srv, "/hands"),
+        data=body,
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(req, timeout=5)
     assert e.value.code == 400 and received == []
+    assert e.value.headers.get("Connection", "").lower() == "close"
+
+
+@pytest.mark.parametrize("headers", [{}, {"Content-Type": "text/plain"}])
+def test_post_hands_requires_json_content_type(sim_server, headers):
+    srv, _, received = sim_server
+    req = urllib.request.Request(
+        _url(srv, "/hands"),
+        data=b'{"hands": [[0, -0.3]]}',
+        method="POST",
+        headers=headers,
+    )
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req, timeout=5)
+    assert e.value.code == 415 and received == []
+    assert e.value.headers.get("Connection", "").lower() == "close"
+
+
+def test_connection_cap_rejects_excess_clients_and_recovers():
+    cfg = ThereminConfig()
+    srv = ThereminServer(cfg, "127.0.0.1", 0, max_connections=2, request_timeout=5.0)
+    srv.start()
+    streams = []
+    try:
+        streams.append(urllib.request.urlopen(_url(srv, "/events"), timeout=5))
+        streams.append(urllib.request.urlopen(_url(srv, "/events"), timeout=5))
+        srv.publish(play(synth_scan([(0.0, -0.3)], cfg), cfg))
+        for resp in streams:
+            line = b""
+            while not line.startswith(b"data: "):
+                line = resp.readline()
+            assert line.startswith(b"data: ")
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(_url(srv, "/config"), timeout=5)
+        assert e.value.code == 503
+        streams.pop().close()
+        deadline = time.monotonic() + 2.0
+        while True:
+            # Writing into a closed socket triggers RST on the first write and
+            # raises BrokenPipeError/ConnectionResetError on the next write.
+            srv.publish(play(synth_scan([(0.0, -0.3)], cfg), cfg))
+            time.sleep(0.05)
+            try:
+                conf = json.loads(urllib.request.urlopen(_url(srv, "/config"), timeout=5).read())
+                assert conf["sim"] is False
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code != 503 or time.monotonic() >= deadline:
+                    raise
+    finally:
+        for resp in streams:
+            resp.close()
+        srv.stop()
+
+
+def test_idle_connection_times_out_and_frees_slot():
+    srv = ThereminServer(ThereminConfig(), "127.0.0.1", 0, max_connections=1, request_timeout=0.3)
+    srv.start()
+    try:
+        sock = socket.create_connection(("127.0.0.1", srv.port), timeout=2.0)
+        try:
+            assert sock.recv(1) == b""
+        finally:
+            sock.close()
+        conf = json.loads(urllib.request.urlopen(_url(srv, "/config"), timeout=5).read())
+        assert conf["sim"] is False
+    finally:
+        srv.stop()
 
 
 def test_events_stream_a_voice(sim_server):

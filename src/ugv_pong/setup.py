@@ -13,6 +13,8 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=False,
+    maintainer="Fehmi Ben Abdesslem",
+    maintainer_email="fehmi8@users.noreply.github.com",
     description="LiDAR Pong for the Waveshare UGV rover",
     license="Apache-2.0",
     tests_require=["pytest"],
