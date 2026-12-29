@@ -37,6 +37,8 @@ def test_integer_parameter_overrides_are_accepted():
         ns,
         "forward_offset_deg:=-90",
         "angle_sign:=-1",
+        "near_m:=1",
+        "far_m:=2",
         "court_half_m:=1",
         "port:=0",
     )
@@ -45,6 +47,8 @@ def test_integer_parameter_overrides_are_accepted():
         node = PongNode()
         assert node.cfg.forward_offset_deg == -90.0
         assert node.cfg.angle_sign == -1.0
+        assert node.cfg.near_m == 1.0
+        assert node.cfg.far_m == 2.0
         assert node.cfg.court_half_m == 1.0
     finally:
         if node is not None:

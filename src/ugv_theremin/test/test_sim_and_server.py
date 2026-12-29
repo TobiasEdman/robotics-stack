@@ -77,6 +77,7 @@ def test_post_hands_reaches_simulator(sim_server):
         b'{"hands": [[]]}',
         b'not json',
         b'{"hands": [[' + b'9' * 400 + b', 0]]}',
+        b'[' * 2000 + b']' * 2000,
     ],
 )
 def test_bad_post_is_rejected(sim_server, body):
@@ -170,6 +171,27 @@ def test_events_stream_a_voice(sim_server):
     msg = json.loads(line[len(b"data: "):])
     assert msg["freq_hz"] > 0 and msg["note"] and msg["pitch_hand"]["y"] < 0
     resp.close()
+
+
+def test_host_header_rejects_dns_rebinding(sim_server):
+    srv, _, _ = sim_server
+    for path in ("/", "/config", "/events"):
+        req = urllib.request.Request(_url(srv, path), headers={"Host": "evil.example"})
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=5)
+        assert e.value.code == 403
+        assert e.value.headers.get("Connection", "").lower() == "close"
+    post_req = urllib.request.Request(
+        _url(srv, "/hands"),
+        data=b'{"hands": [[0, -0.3]]}',
+        method="POST",
+        headers={"Content-Type": "application/json", "Host": "evil.example"},
+    )
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(post_req, timeout=5)
+    assert e.value.code == 403
+    ok_req = urllib.request.Request(_url(srv, "/config"), headers={"Host": f"localhost:{srv.port}"})
+    assert json.loads(urllib.request.urlopen(ok_req, timeout=5).read())["sim"] is True
 
 
 def test_rover_mode_has_no_hands_endpoint():

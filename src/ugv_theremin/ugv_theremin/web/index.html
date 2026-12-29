@@ -174,15 +174,25 @@ setInterval(() => {
   document.getElementById("status").textContent = stale ? "no scans" : (cfg && cfg.sim ? "simulator" : "live LiDAR");
   if (stale) setSound(0, 0);
 }, 100);
-fetch("config").then((r) => r.json()).then((c) => {
-  cfg = c;
-  document.getElementById("hint").textContent = c.sim
-    ? "Simulator: drag the hands. Right side of the rover sets the pitch (closer is higher); left side is the volume loop (closer is quieter)."
-    : "Hold a hand to the rover's right to play (closer is higher); bring the other hand to its left to make it quieter.";
-  if (c.sim) postHands();
+function openEvents() {
   const es = new EventSource("events");
   es.onmessage = (e) => onVoice(JSON.parse(e.data));
-});
+  es.onerror = () => { es.close(); setTimeout(openEvents, 3000); };
+}
+function connect() {
+  fetch("config").then((r) => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }).then((c) => {
+    cfg = c;
+    document.getElementById("hint").textContent = c.sim
+      ? "Simulator: drag the hands. Right side of the rover sets the pitch (closer is higher); left side is the volume loop (closer is quieter)."
+      : "Hold a hand to the rover's right to play (closer is higher); bring the other hand to its left to make it quieter.";
+    if (c.sim) postHands();
+    openEvents();
+  }).catch(() => { setTimeout(connect, 3000); });
+}
+connect();
 requestAnimationFrame(draw);
 </script>
 </body>

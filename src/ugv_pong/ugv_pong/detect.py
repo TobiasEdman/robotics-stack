@@ -15,7 +15,7 @@ from ugv_theremin.mapping import Scan, lidar_to_rover_deg, scan_points
 
 @dataclass
 class PongConfig:
-    forward_offset_deg: float = -90.0  # LiDAR angle pointing forward (measured on our Waveshare UGV Rover PT; 0.0 in sim)
+    forward_offset_deg: float = -90.0  # LiDAR angle pointing forward (authors' rover measurement; 0.0 in Gazebo)
     angle_sign: float = 1.0
     left_sector_deg: Tuple[float, float] = (20.0, 160.0)
     right_sector_deg: Tuple[float, float] = (-160.0, -20.0)

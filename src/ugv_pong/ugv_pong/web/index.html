@@ -224,15 +224,25 @@ function frame() {
   document.getElementById("status").textContent = stale ? "no scans: computer plays both" : (cfg && cfg.sim ? "simulator" : "live LiDAR");
   requestAnimationFrame(frame);
 }
-fetch("config").then((r) => r.json()).then((c) => {
-  cfg = c;
-  document.getElementById("hint").textContent = c.sim
-    ? "Simulator: drag the players, or use W/S (left) and the arrow keys (right). Drag a player out of the zone and the computer takes over."
-    : "Stand beside the rover, one player each side, 0.3 to 2.5 m away. Walk forward or back to move your paddle. Step away and the computer takes over.";
-  if (c.sim) postPlayers();
+function openEvents() {
   const es = new EventSource("events");
   es.onmessage = (e) => { scanMsg = JSON.parse(e.data); lastEventAt = performance.now() / 1000; };
-});
+  es.onerror = () => { es.close(); setTimeout(openEvents, 3000); };
+}
+function connect() {
+  fetch("config").then((r) => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }).then((c) => {
+    cfg = c;
+    document.getElementById("hint").textContent = c.sim
+      ? "Simulator: drag the players, or use W/S (left) and the arrow keys (right). Drag a player out of the zone and the computer takes over."
+      : "Stand beside the rover, one player each side, 0.3 to 2.5 m away. Walk forward or back to move your paddle. Step away and the computer takes over.";
+    if (c.sim) postPlayers();
+    openEvents();
+  }).catch(() => { setTimeout(connect, 3000); });
+}
+connect();
 newGame();
 requestAnimationFrame(frame);
 </script>

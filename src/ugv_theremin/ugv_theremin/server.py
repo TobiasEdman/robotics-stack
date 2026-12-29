@@ -91,7 +91,12 @@ class ThereminServer:
         self.on_hands = on_hands  # set only in the simulator
         self.extra_config = extra_config or {}
         self.page = page  # other LiDAR demos (for example ugv_pong) serve their own page
+        self.host = host
         self.request_timeout = request_timeout
+        self._allowed_hosts = None
+        bound = host.strip().strip("[]").lower()
+        if bound not in ("", "0.0.0.0", "::"):
+            self._allowed_hosts = {"127.0.0.1", "localhost", "::1", bound}
         self._cond = threading.Condition()
         self._seq = 0
         self._message = ""
@@ -164,7 +169,25 @@ class ThereminServer:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def _host_allowed(self) -> bool:
+                if server._allowed_hosts is None:
+                    return True
+                raw = (self.headers.get("Host") or "").strip().lower()
+                if not raw:
+                    return False
+                if raw.startswith("["):
+                    end = raw.find("]")
+                    if end == -1:
+                        return False
+                    hostname = raw[1:end]
+                else:
+                    hostname = raw.split(":", 1)[0]
+                return hostname in server._allowed_hosts
+
             def do_GET(self):
+                if not self._host_allowed():
+                    self._send(403, b"forbidden\n", "text/plain", close=True)
+                    return
                 path = self.path.split("?", 1)[0]
                 if path in ("/", "/index.html"):
                     self._send(200, server.page.read_bytes(), "text/html; charset=utf-8")
@@ -195,6 +218,9 @@ class ThereminServer:
                     pass
 
             def do_POST(self):
+                if not self._host_allowed():
+                    self._send(403, b"forbidden\n", "text/plain", close=True)
+                    return
                 if self.path != "/hands" or server.on_hands is None:
                     self._send(404, b"not found\n", "text/plain", close=True)
                     return
@@ -207,7 +233,7 @@ class ThereminServer:
                     if n <= 0 or n > MAX_BODY:
                         raise ValueError("bad length")
                     hands = parse_hands(json.loads(self.rfile.read(n)))
-                except (ValueError, TypeError, KeyError, IndexError, OverflowError):
+                except (ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError):
                     self._send(400, b"bad request\n", "text/plain", close=True)
                     return
                 server.on_hands(hands)
