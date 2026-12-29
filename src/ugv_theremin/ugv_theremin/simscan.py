@@ -2,8 +2,8 @@
 
 Hands are circles placed in the rover frame (x forward, y left, metres). The scan is
 produced in the LiDAR's own frame, so the simulator exercises the same angle
-conversion as the real rover. The rear camera mast and a square room are included,
-like the real surroundings.
+conversion as the real rover. A simulated rear mast and a square room are included as
+synthetic test clutter.
 """
 from __future__ import annotations
 

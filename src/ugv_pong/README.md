@@ -33,11 +33,14 @@ To bind directly to a network interface instead of SSH forwarding, pass
 `--ros-args -p host:=<rover-ip>`. **Note:** that serves the game page and `/events`
 (live scan points within 3 m and detected players) **without a login** to everyone
 on that network. The server caps concurrent connections at **16** (`503` above
-that), so anyone on the network can fill them when `host` is set.
+that), so anyone on the network can fill them when `host` is set. The server
+also checks the HTTP `Host` header, so open the page with the same address you
+passed as `host` (`127.0.0.1`, `localhost`, and `::1` are always accepted);
+passing `host:=0.0.0.0` turns this check off, leaving DNS rebinding open.
 
 Parameters (`--ros-args -p name:=value`): `scan_topic` (`/scan`), `host` (`127.0.0.1`),
 `port` (`8091`), `forward_offset_deg` (`-90`, measured by the authors of these demos
-on their Waveshare UGV Rover PT; not yet confirmed by the maintainers),
+on their Waveshare UGV Rover PT; not yet confirmed by this repository's maintainers),
 `angle_sign` (`1`; use `-1` if left and right come out swapped), `near_m` (`0.30`),
 `far_m` (`2.50`), `court_half_m` (`1.0`: how far forward or back moves the paddle to
 the end). Same first-run check as the theremin: a person on the rover's left must

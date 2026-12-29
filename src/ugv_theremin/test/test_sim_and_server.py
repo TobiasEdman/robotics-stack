@@ -94,6 +94,26 @@ def test_bad_post_is_rejected(sim_server, body):
     assert e.value.headers.get("Connection", "").lower() == "close"
 
 
+def test_post_hands_handles_recursion_error(sim_server, monkeypatch):
+    import ugv_theremin.server as server_mod
+
+    def boom(_raw):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    srv, _, received = sim_server
+    monkeypatch.setattr(server_mod.json, "loads", boom)
+    req = urllib.request.Request(
+        _url(srv, "/hands"),
+        data=b'{"hands": [[0, -0.3]]}',
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req, timeout=5)
+    assert e.value.code == 400 and received == []
+    assert e.value.headers.get("Connection", "").lower() == "close"
+
+
 @pytest.mark.parametrize("headers", [{}, {"Content-Type": "text/plain"}])
 def test_post_hands_requires_json_content_type(sim_server, headers):
     srv, _, received = sim_server

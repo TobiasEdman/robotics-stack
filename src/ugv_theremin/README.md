@@ -32,14 +32,17 @@ To bind directly to a network interface instead of SSH forwarding, pass
 `--ros-args -p host:=<rover-ip>`. **Note:** that serves the page and `/events`
 (live scan points within 1.5 m and detected hands) **without a login** to everyone
 on that network. The server caps concurrent connections at **16** (`503` above
-that), so anyone on the network can fill them when `host` is set.
+that), so anyone on the network can fill them when `host` is set. The server
+also checks the HTTP `Host` header, so open the page with the same address you
+passed as `host` (`127.0.0.1`, `localhost`, and `::1` are always accepted);
+passing `host:=0.0.0.0` turns this check off, leaving DNS rebinding open.
 
 Parameters (`--ros-args -p name:=value`): `scan_topic` (`/scan`), `host` (`127.0.0.1`),
 `port` (`8090`), `forward_offset_deg` (`-90`, the LiDAR angle that points forward,
 measured by the authors of these demos on their Waveshare UGV Rover PT; not yet
-confirmed by the maintainers), `angle_sign` (`1`; use `-1` if left and right come
+confirmed by this repository's maintainers), `angle_sign` (`1`; use `-1` if left and right come
 out swapped), `near_m` (`0.10`, closer returns are ignored because the rear mast
-measured 2.7–6.5 cm in the authors' test; not yet confirmed by the maintainers),
+measured 2.7–6.5 cm in the authors' test; not yet confirmed by this repository's maintainers),
 `far_m` (`0.60`), `scale` (`minor_pentatonic`, `major_pentatonic`, `major`,
 `chromatic` or `none`).
 

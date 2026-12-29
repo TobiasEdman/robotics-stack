@@ -91,7 +91,6 @@ class ThereminServer:
         self.on_hands = on_hands  # set only in the simulator
         self.extra_config = extra_config or {}
         self.page = page  # other LiDAR demos (for example ugv_pong) serve their own page
-        self.host = host
         self.request_timeout = request_timeout
         self._allowed_hosts = None
         bound = host.strip().strip("[]").lower()

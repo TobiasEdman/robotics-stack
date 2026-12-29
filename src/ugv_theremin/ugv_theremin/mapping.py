@@ -6,7 +6,7 @@ Frames: the LiDAR reports angles in its own frame. The rover frame has 0 degrees
 pointing forward and angles growing counter-clockwise (left is +90), as in ROS
 REP-103. ``forward_offset_deg`` is the LiDAR angle that points forward; measured as -90
 by the authors of these demos on their Waveshare UGV Rover PT (not yet confirmed
-by the maintainers). In this repository's Gazebo simulation, the URDF mounts the
+by this repository's maintainers). In this repository's Gazebo simulation, the URDF mounts the
 LiDAR at yaw 0, so pass ``forward_offset_deg:=0.0``.
 
 Playing: the right side of the rover is the pitch antenna (closer hand, higher
